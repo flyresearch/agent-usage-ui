@@ -178,12 +178,28 @@
       "reasoning": "10",
       "source": "https://ai.google.dev/gemini-api/docs/pricing"
     },
+    "gemini-4-carbon": {
+      "cache_read": "0.1",
+      "cache_write": null,
+      "input": "2",
+      "output": "10",
+      "reasoning": "10",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing"
+    },
     "gemini-4-hydrogen": {
       "cache_read": "0.075",
       "cache_write": null,
       "input": "1.5",
       "output": "7.5",
       "reasoning": "7.5",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing"
+    },
+    "gemini-4-neon": {
+      "cache_read": "0.15",
+      "cache_write": null,
+      "input": "3",
+      "output": "15",
+      "reasoning": "15",
       "source": "https://ai.google.dev/gemini-api/docs/pricing"
     },
     "gpt-5": {
@@ -364,5 +380,5 @@
     }
   },
   "schema_version": 1,
-  "version": "2026-11-18.standard-v7"
+  "version": "2026-11-24.standard-v8"
 }
