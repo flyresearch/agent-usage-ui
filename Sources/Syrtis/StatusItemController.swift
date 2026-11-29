@@ -58,6 +58,7 @@ final class StatusItemController: NSObject {
         // open in showPopover() against the status item's actual screen.
         host.sizingOptions = []
         popover.contentSize = NSSize(width: chrome.width, height: chrome.minHeight)
+        #if !ALLOW_PRE_MACOS27_SDK
         if #available(macOS 27.0, *) {
             let presenter = GlassPanelPresenter(contentViewController: host)
             presenter.onHidden = { [weak self] in
@@ -70,6 +71,9 @@ final class StatusItemController: NSObject {
         } else {
             popover.contentViewController = host
         }
+        #else
+        popover.contentViewController = host
+        #endif
 
         // Swap the live UI for a placeholder when the popover closes for any
         // reason (transient outside-click, Esc, programmatic close) — mirrors
@@ -335,7 +339,9 @@ final class StatusItemController: NSObject {
         }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.autosaveName = presentation.autosaveName
+        #if !ALLOW_PRE_MACOS27_SDK
         if #available(macOS 27.0, *), glassPanel != nil { item.expandedInterfaceDelegate = self }
+        #endif
         clientStatusItems[presentation.clientId] = item
         updateClientItem(item, presentation: presentation, textColor: textColor, image: image)
         return true
@@ -521,9 +527,10 @@ final class StatusItemController: NSObject {
 }
 
 // Needs the macOS 27 SDK (Xcode 27) to compile, and CI and release build with
-// it. Do not wrap this in a compile-time check to build on an older SDK: that
-// builds and runs, and ships an app without the glass panel — the #343 trap
-// described in GlassBackground.swift.
+// it. Do not auto-detect SDK version here: that silently ships an app without
+// the glass panel — the #343 trap described in GlassBackground.swift. Only an
+// explicit local opt-in (-DALLOW_PRE_MACOS27_SDK) may omit this extension.
+#if !ALLOW_PRE_MACOS27_SDK
 @available(macOS 27.0, *)
 extension StatusItemController: @preconcurrency NSStatusItemExpandedInterfaceDelegate {
     func statusItem(_ item: NSStatusItem, didBegin session: NSStatusItemExpandedInterfaceSession) {
@@ -562,3 +569,4 @@ extension StatusItemController: @preconcurrency NSStatusItemExpandedInterfaceDel
         if wasShown, !glassPanel.isShown { popoverAnchorIdentity = nil }
     }
 }
+#endif
