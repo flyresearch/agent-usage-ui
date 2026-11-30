@@ -14,11 +14,11 @@ cd "$(dirname "$0")/.."
 cargo build --release --locked -p tb_core_ffi
 if [ "${ALLOW_PRE_MACOS27_SDK:-0}" = "1" ]; then
   echo 'Warning: building with ALLOW_PRE_MACOS27_SDK=1 (macOS 27 glass panel disabled; local pre-macOS-27 SDK build only).' >&2
-  swift build --product Syrtis -Xswiftc -DALLOW_PRE_MACOS27_SDK
+  swift build -c release --product Syrtis -Xswiftc -DALLOW_PRE_MACOS27_SDK
 else
-  swift build --product Syrtis
+  swift build -c release --product Syrtis
 fi
-bin=$(swift build --show-bin-path)
+bin=$(swift build -c release --show-bin-path)
 app='.build/fleet/Agent Usage.app'
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
 cp "$bin/Syrtis" "$app/Contents/MacOS/Syrtis"

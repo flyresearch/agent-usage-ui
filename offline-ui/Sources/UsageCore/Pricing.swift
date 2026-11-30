@@ -22,20 +22,44 @@ public struct PriceCatalog:Decodable,Sendable {
         public let source:String
         var values:[String?] {[input,cache_read,cache_write,output,reasoning]}
     }
+    private struct ParsedRate:Sendable {
+        let input:Decimal
+        let cacheRead:Decimal
+        let cacheWrite:Decimal?
+        let output:Decimal
+        let reasoning:Decimal
+    }
     public let schema_version:Int
     public let version:String
     public let currency:String
     public let basis:String
     public let rates:[String:Rate]
+    private var parsedRates:[String:ParsedRate] = [:]
+    private enum CodingKeys:String,CodingKey {
+        case schema_version,version,currency,basis,rates
+    }
+    private static let posixLocale = Locale(identifier:"en_US_POSIX")
+    private static let million = Decimal(1_000_000)
+    private static func parseRate(_ text:String) throws -> Decimal {
+        guard text.range(of:"^[0-9]+(\\.[0-9]{1,9})?$",options:.regularExpression) != nil,
+              let n=Decimal(string:text,locale:posixLocale),n>=0,n<=1_000_000 else {throw UsageError.invalidSnapshot}
+        return n
+    }
     public static func decode(_ data:Data) throws -> Self {
-        let c=try JSONDecoder().decode(Self.self,from:data)
+        var c=try JSONDecoder().decode(Self.self,from:data)
         guard c.schema_version==1,c.currency=="USD",label(c.version),c.basis=="current-list-short-context-5m-cache-peak",!c.rates.isEmpty else {throw UsageError.invalidSnapshot}
+        var parsed:[String:ParsedRate]=[:]
+        parsed.reserveCapacity(c.rates.count)
         for (key,rate) in c.rates {
             guard label(key),URL(string:rate.source)?.scheme=="https" else {throw UsageError.invalidSnapshot}
-            for text in rate.values.compactMap({$0}) {
-                guard text.range(of:"^[0-9]+(\\.[0-9]{1,9})?$",options:.regularExpression) != nil,let n=Decimal(string:text,locale:Locale(identifier:"en_US_POSIX")),n>=0,n<=1_000_000 else {throw UsageError.invalidSnapshot}
-            }
+            let input=try parseRate(rate.input)
+            let cacheRead=try parseRate(rate.cache_read)
+            let cacheWrite=try rate.cache_write.map(parseRate)
+            let output=try parseRate(rate.output)
+            let reasoning=try parseRate(rate.reasoning)
+            parsed[key]=ParsedRate(input:input,cacheRead:cacheRead,cacheWrite:cacheWrite,output:output,reasoning:reasoning)
         }
+        c.parsedRates=parsed
         return c
     }
     public static func bundled() throws -> Self {
@@ -44,13 +68,16 @@ public struct PriceCatalog:Decodable,Sendable {
     }
     public func estimate(_ row:UsageRow) throws -> Decimal? {
         let total=try row.tokens.total
-        guard let rate=rates[row.model] else {return total==0 ? Decimal.zero:nil}
-        let counts=[row.tokens.input,row.tokens.cache_read,row.tokens.cache_write,row.tokens.output,row.tokens.reasoning]
+        guard let rate=parsedRates[row.model] else {return total==0 ? Decimal.zero:nil}
         var result=Decimal.zero
-        for (count,text) in zip(counts,rate.values) where count>0 {
-            guard let text,let price=Decimal(string:text,locale:Locale(identifier:"en_US_POSIX")),let n=Decimal(string:String(count)) else {return nil}
-            result += n*price/1_000_000
+        if row.tokens.input>0 {result += Decimal(row.tokens.input)*rate.input/Self.million}
+        if row.tokens.cache_read>0 {result += Decimal(row.tokens.cache_read)*rate.cacheRead/Self.million}
+        if row.tokens.cache_write>0 {
+            guard let cacheWrite=rate.cacheWrite else {return nil}
+            result += Decimal(row.tokens.cache_write)*cacheWrite/Self.million
         }
+        if row.tokens.output>0 {result += Decimal(row.tokens.output)*rate.output/Self.million}
+        if row.tokens.reasoning>0 {result += Decimal(row.tokens.reasoning)*rate.reasoning/Self.million}
         guard !result.isNaN else {throw UsageError.overflow}
         return result
     }
