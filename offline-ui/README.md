@@ -26,9 +26,10 @@ store unless explicitly wired in code.
 
 The UI data/runner harness has seventeen actual-path checks, including malformed
 fleet envelopes, stale/missing hosts, filtering, ignored termination signals,
-inherited stdout and output-size bounds. A native four-host refresh, remote
-failure/recovery and machine/model/date filtering have been exercised. The 24-hour trial and remaining operational qualification remain open; see the canonical knowledge document.
-A working four-host window is not completion of the full first-release goal.
+inherited stdout and output-size bounds. Multi-host refresh, remote failure/recovery, and host/agent/model/date filtering
+are exercised in daily local use, with offline cost estimates backed by the
+versioned catalog in `docs/pricing-estimates.md`. A separate Windows system-tray
+desktop UI (Tauri v2) lives under `windows-ui/`.
 
 For the real collector integration check, set `AGENT_USAGE_TEST_COLLECTOR` to
 the absolute built collector path when running `UsageCoreCheck`, or use the root
