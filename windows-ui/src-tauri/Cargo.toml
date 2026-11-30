@@ -22,6 +22,11 @@ serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 dirs = "6"
 
+[features]
+# Enables Tauri's embedded asset custom protocol for standalone production builds
+# (enabled automatically by `tauri build`, or via `cargo build --release --features custom-protocol`).
+custom-protocol = ["tauri/custom-protocol"]
+
 [profile.release]
 opt-level = "s"
 lto = true
