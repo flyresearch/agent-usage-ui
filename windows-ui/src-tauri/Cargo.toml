@@ -1,0 +1,29 @@
+[workspace]
+
+[package]
+name = "agent-usage-windows"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.82"
+description = "Windows system tray desktop UI for agent-usage"
+license = "MIT"
+publish = false
+
+[lib]
+name = "agent_usage_windows_lib"
+
+[build-dependencies]
+tauri-build = { version = "2.2", features = [] }
+
+[dependencies]
+tauri = { version = "2.5", features = ["tray-icon", "image-png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+dirs = "6"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = "symbols"
