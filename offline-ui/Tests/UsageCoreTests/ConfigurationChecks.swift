@@ -172,5 +172,40 @@ func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
             try require(FileManager.default.contentsOfDirectory(atPath: candidates.path).isEmpty)
             try require(!FileManager.default.fileExists(atPath: settings.stateDirectory))
         }
+        check("configuration_discover_local_returns_standard_sources") {
+            let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: home.appendingPathComponent(".codex/sessions"), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: home.appendingPathComponent(".workbuddy/projects"), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: home.appendingPathComponent(".codebuddy/projects"), withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: home) }
+            let discovered = try ConfigurationEditor.discoverLocal(executable: binary, home: home.path)
+            try require(discovered.map(\.adapter) == ["codex-jsonl", "workbuddy-jsonl"])
+            try require(discovered[1].paths.count == 2)
+        }
+    }
+    check("configuration_merge_discovered_dedups_overlaps_and_preserves_existing") {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let codex = root.appendingPathComponent("codex"), codexChild = codex.appendingPathComponent("nested")
+        let wb1 = root.appendingPathComponent("wb1"), wb2 = root.appendingPathComponent("wb2")
+        let claude = root.appendingPathComponent("claude")
+        for dir in [codexChild, wb1, wb2, claude] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        defer { try? FileManager.default.removeItem(at: root) }
+        let existing = [
+            SourceDraft(name: "claude", adapter: "codex-jsonl", paths: [codex.path]),
+            SourceDraft(name: "workbuddy", adapter: "workbuddy-jsonl", paths: [wb1.path]),
+        ]
+        let discovered = [
+            SourceDraft(name: "codex", adapter: "codex-jsonl", paths: [codex.path, codexChild.path]),
+            SourceDraft(name: "workbuddy", adapter: "workbuddy-jsonl", paths: [wb1.path, wb2.path]),
+            SourceDraft(name: "claude", adapter: "claude-jsonl", paths: [claude.path]),
+        ]
+        let merged = ConfigurationEditor.mergeDiscovered(discovered, into: existing)
+        try require(merged.addedPaths == 2)
+        try require(merged.sources.count == 3)
+        try require(merged.sources[0].name == "claude" && merged.sources[0].paths == [codex.path])
+        try require(merged.sources[1].adapter == "workbuddy-jsonl" && merged.sources[1].paths == [wb1.path, wb2.path])
+        try require(merged.sources[2].name == "claude-2" && merged.sources[2].adapter == "claude-jsonl" && merged.sources[2].paths == [claude.path])
     }
 }

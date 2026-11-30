@@ -283,6 +283,67 @@ public enum ConfigurationEditor {
         success = true
         return PreparedConfiguration(settings: prepared, result: result, directory: directory, inputs: sealed)
     }
+    private struct DiscoveredSourcePayload: Decodable {
+        let id: String
+        let adapter: String
+        let paths: [String]
+    }
+    private struct DiscoveryPayload: Decodable {
+        let schema_version: Int
+        let kind: String
+        let sources: [DiscoveredSourcePayload]
+    }
+    /// Run `agent-usage discover` to inspect known standard local source paths.
+    public static func discoverLocal(executable: String, home: String? = nil) throws -> [SourceDraft] {
+        guard executable.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: executable) else {
+            throw ConfigurationEditError.invalid
+        }
+        let settings = CollectorSettings(executable: executable, configuration: "", stateDirectory: "", fleetMode: false)
+        let arguments = home.map { ["discover", "--home", $0] } ?? ["discover"]
+        let data = try LocalCollector.execute(settings, arguments: arguments, timeout: 15, inheritSSHAgent: false)
+        let report = try JSONDecoder().decode(DiscoveryPayload.self, from: data)
+        guard report.schema_version == 1, report.kind == "discovered_sources" else {
+            throw ConfigurationEditError.validationFailed
+        }
+        return report.sources.compactMap { item in
+            let validPaths = item.paths.filter { $0.hasPrefix("/") && validPath($0) }
+            guard label(item.id), SourceDraft.adapters.contains(item.adapter), !validPaths.isEmpty else { return nil }
+            return SourceDraft(name: item.id, adapter: item.adapter, paths: validPaths)
+        }
+    }
+    /// Merge newly discovered sources into existing sources without overwriting user entries
+    /// or introducing duplicate/overlapping physical paths.
+    public static func mergeDiscovered(_ discovered: [SourceDraft], into existing: [SourceDraft]) -> (sources: [SourceDraft], addedPaths: Int) {
+        var result = existing
+        var claimedRoots: [String] = result.flatMap { $0.paths }.map {
+            URL(fileURLWithPath: $0).resolvingSymlinksInPath().standardized.path
+        }
+        var usedNames = Set(result.map(\.name))
+        var addedPaths = 0
+        for candidate in discovered {
+            let freshPaths = candidate.paths.filter { path in
+                let canonical = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardized.path
+                let overlaps = claimedRoots.contains { $0 == canonical || $0.hasPrefix(canonical + "/") || canonical.hasPrefix($0 + "/") }
+                if !overlaps { claimedRoots.append(canonical) }
+                return !overlaps
+            }
+            guard !freshPaths.isEmpty else { continue }
+            addedPaths += freshPaths.count
+            if let index = result.firstIndex(where: { $0.adapter == candidate.adapter }) {
+                result[index].paths.append(contentsOf: freshPaths)
+            } else {
+                var name = candidate.name
+                var suffix = 2
+                while usedNames.contains(name) {
+                    name = "\(candidate.name)-\(suffix)"
+                    suffix += 1
+                }
+                usedNames.insert(name)
+                result.append(SourceDraft(name: name, adapter: candidate.adapter, paths: freshPaths))
+            }
+        }
+        return (result, addedPaths)
+    }
     @discardableResult
     public static func publish(_ prepared: PreparedConfiguration, connection: URL, expected: Data?) throws -> Data {
         let parent = connection.deletingLastPathComponent()

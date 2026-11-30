@@ -107,8 +107,13 @@ struct FleetConnectionSettings: View {
             } else {
                 pathField("本机采集器", path: binding.executable, directory: false)
                 ForEach(binding.sources) { source in sourceEditor(source, host: binding) }
-                Button("添加数据来源") {
-                    binding.wrappedValue.sources.append(SourceDraft(name: "source-\(binding.wrappedValue.sources.count + 1)"))
+                HStack {
+                    Button("添加数据来源") {
+                        binding.wrappedValue.sources.append(SourceDraft(name: "source-\(binding.wrappedValue.sources.count + 1)"))
+                    }
+                    Button("自动发现本机来源") {
+                        discoverLocal(for: binding.wrappedValue.id)
+                    }
                 }
                 DisclosureGroup("模型别名（\(binding.wrappedValue.aliases.count)）") {
                     VStack(alignment: .leading, spacing: 8) {
@@ -192,8 +197,12 @@ struct FleetConnectionSettings: View {
                 let settings = LocalCollector.reboundSettings(stored, currentExecutable: Bundle.main.url(forAuxiliaryExecutable: "agent-usage"))
                 draft = try ConfigurationEditor.load(settings: settings); original = data
             } else {
-                let settings = CollectorSettings(executable: Bundle.main.url(forAuxiliaryExecutable: "agent-usage")?.path ?? "", configuration: "", stateDirectory: root.appendingPathComponent("state").path, fleetMode: true)
-                draft = ConfigurationDraft(settings: settings, hosts: [HostDraft(executable: settings.executable)]); original = nil
+                let settings = CollectorSettings(executable: Bundle.main.url(forAuxiliaryExecutable: "agent-usage")?.path ?? "", configuration: "", stateDirectory: root.appendingPathComponent("state").path, fleetMode: false)
+                let host = HostDraft(executable: settings.executable)
+                draft = ConfigurationDraft(settings: settings, hosts: [host]); original = nil
+                ready = true; message = ""
+                discoverLocal(for: host.id)
+                return
             }
             ready = true; message = ""
         } catch { ready = false; message = "配置无法读取；请检查文件或导入有效配置。现有连接未改变。" }
@@ -206,6 +215,32 @@ struct FleetConnectionSettings: View {
             draft = imported; original = expected; ready = true
             message = "已导入草稿，检测并保存后才会切换连接。"
         } catch { message = "导入失败：配置格式不支持或本机来源配置无法读取。" }
+    }
+    private func discoverLocal(for hostID: UUID) {
+        guard let index = draft.hosts.firstIndex(where: { $0.id == hostID }), !draft.hosts[index].remote else { return }
+        let executable = draft.hosts[index].executable.isEmpty ? draft.settings.executable : draft.hosts[index].executable
+        busy = true; message = "正在探测本机常见 Agent 数据目录…"
+        Task {
+            do {
+                let discovered = try await Task.detached {
+                    try ConfigurationEditor.discoverLocal(executable: executable)
+                }.value
+                if let currentIndex = draft.hosts.firstIndex(where: { $0.id == hostID }) {
+                    let merged = ConfigurationEditor.mergeDiscovered(discovered, into: draft.hosts[currentIndex].sources)
+                    draft.hosts[currentIndex].sources = merged.sources
+                    if merged.addedPaths > 0 {
+                        message = "已自动发现并新增 \(merged.addedPaths) 个路径，请核对后点击「检测并保存」。"
+                    } else if discovered.isEmpty {
+                        message = "未在常见标准位置发现本机来源，可手动添加路径。"
+                    } else {
+                        message = "所有已发现的本机标准路径均已在配置中。"
+                    }
+                }
+            } catch {
+                message = "自动发现失败：请确认本机采集器路径有效且版本支持 discover 命令。"
+            }
+            busy = false
+        }
     }
     private func save() {
         busy = true; message = "正在检测目录、配置指纹并试采集…"
