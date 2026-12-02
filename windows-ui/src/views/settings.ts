@@ -16,23 +16,47 @@ export function renderSettings(
     { val: 3600, label: "60 min" },
   ];
 
+  const mode = settings.sync_mode || (settings.fleet_mode ? "fleet" : "local");
+  const isMirror = mode === "mirror";
+
   return `
     <form id="settings-form" class="card settings-form">
       <label class="field">
         <span>${esc(t(locale, "settingsMode"))}</span>
-        <select name="fleet_mode">
-          <option value="false" ${!settings.fleet_mode ? "selected" : ""}>${esc(t(locale, "settingsLocalMode"))}</option>
-          <option value="true" ${settings.fleet_mode ? "selected" : ""}>${esc(t(locale, "settingsFleetMode"))}</option>
+        <select name="sync_mode" id="settings-sync-mode">
+          <option value="local" ${mode === "local" ? "selected" : ""}>${esc(t(locale, "settingsLocalMode"))}</option>
+          <option value="fleet" ${mode === "fleet" ? "selected" : ""}>${esc(t(locale, "settingsFleetMode"))}</option>
+          <option value="mirror" ${mode === "mirror" ? "selected" : ""}>${esc(t(locale, "settingsMirrorMode"))}</option>
         </select>
       </label>
-      <label class="field">
-        <span>${esc(t(locale, "settingsExecutable"))}</span>
-        <input type="text" name="executable" value="${esc(settings.executable)}" spellcheck="false" />
-      </label>
-      <label class="field">
-        <span>${esc(t(locale, "settingsConfig"))}</span>
-        <input type="text" name="configuration" value="${esc(settings.configuration)}" spellcheck="false" />
-      </label>
+      <div id="local-fleet-fields" ${isMirror ? 'style="display:none"' : ""}>
+        <label class="field">
+          <span>${esc(t(locale, "settingsExecutable"))}</span>
+          <input type="text" name="executable" value="${esc(settings.executable)}" spellcheck="false" />
+        </label>
+        <label class="field">
+          <span>${esc(t(locale, "settingsConfig"))}</span>
+          <input type="text" name="configuration" value="${esc(settings.configuration)}" spellcheck="false" />
+        </label>
+      </div>
+      <div id="mirror-fields" ${isMirror ? "" : 'style="display:none"'}>
+        <label class="field">
+          <span>${esc(t(locale, "settingsMirrorDest"))}</span>
+          <input type="text" name="mirror_ssh_destination" value="${esc(settings.mirror_ssh_destination)}" spellcheck="false" />
+        </label>
+        <label class="field">
+          <span>${esc(t(locale, "settingsMirrorExe"))}</span>
+          <input type="text" name="mirror_remote_executable" value="${esc(settings.mirror_remote_executable)}" spellcheck="false" />
+        </label>
+        <label class="field">
+          <span>${esc(t(locale, "settingsMirrorConfig"))}</span>
+          <input type="text" name="mirror_remote_config" value="${esc(settings.mirror_remote_config)}" spellcheck="false" />
+        </label>
+        <label class="field">
+          <span>${esc(t(locale, "settingsMirrorStore"))}</span>
+          <input type="text" name="mirror_remote_store" value="${esc(settings.mirror_remote_store)}" spellcheck="false" />
+        </label>
+      </div>
       <label class="field">
         <span>${esc(t(locale, "settingsStateDir"))}</span>
         <input type="text" name="state_directory" value="${esc(settings.state_directory)}" spellcheck="false" />

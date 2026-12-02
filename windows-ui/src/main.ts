@@ -1,9 +1,9 @@
 import "./styles.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { computePresetStartDay, esc, fmtAgentLabel, fmtTime } from "./format";
+import { esc, fmtAgentLabel, fmtTime } from "./format";
 import { resolveLocale, t } from "./i18n";
-import { AppSettings, AppStatePayload, DatePreset, FilterParams, TabId } from "./types";
+import { AppSettings, AppStatePayload, DatePreset, FilterParams, SyncMode, TabId } from "./types";
 import { renderAgents } from "./views/agents";
 import { renderDaily } from "./views/daily";
 import { renderHourly } from "./views/hourly";
@@ -18,16 +18,16 @@ let selectedAgent: string | null = null;
 let selectedPreset: DatePreset = "30d";
 let settingsSavedNotice = false;
 let discoverOutput: string | null = null;
+let stateDirty = false;
 
-function buildFilter(anchorLastDay?: string | null): FilterParams {
-  const lastDay = anchorLastDay !== undefined ? anchorLastDay : (currentState?.projection?.last_day ?? null);
-  const startDay = computePresetStartDay(lastDay, selectedPreset);
+function buildFilter(): FilterParams {
   return {
     host_id: selectedHost,
     agent: selectedAgent,
     model: null,
-    start_day: startDay,
+    start_day: null,
     end_day: null,
+    preset: selectedPreset,
   };
 }
 
@@ -35,7 +35,7 @@ function applyTheme(theme: string) {
   document.documentElement.setAttribute("data-theme", theme || "system");
 }
 
-function reconcileFilters(state: AppStatePayload, usedStartDay: string | null | undefined): boolean {
+function reconcileFilters(state: AppStatePayload): boolean {
   const proj = state.projection;
   if (!proj) return false;
   let changed = false;
@@ -47,19 +47,16 @@ function reconcileFilters(state: AppStatePayload, usedStartDay: string | null | 
     selectedAgent = null;
     changed = true;
   }
-  const anchoredStart = computePresetStartDay(proj.last_day, selectedPreset);
-  if (anchoredStart !== (usedStartDay ?? null)) {
-    changed = true;
-  }
   return changed;
 }
 
 async function fetchState(allowReconcile = true) {
+  stateDirty = false;
   try {
     const filter = buildFilter();
     const next = await invoke<AppStatePayload>("get_state", { filter });
     currentState = next;
-    if (allowReconcile && reconcileFilters(next, filter.start_day)) {
+    if (allowReconcile && reconcileFilters(next)) {
       await fetchState(false);
       return;
     }
@@ -89,7 +86,13 @@ function render() {
 
   const { settings, refreshing, last_error, last_refresh_at, projection } = currentState;
   const locale = resolveLocale(settings.language);
-  const modeBadge = settings.fleet_mode ? t(locale, "modeFleet") : t(locale, "modeLocal");
+  const mode = settings.sync_mode || (settings.fleet_mode ? "fleet" : "local");
+  const modeBadge =
+    mode === "mirror"
+      ? t(locale, "modeMirror")
+      : mode === "fleet"
+        ? t(locale, "modeFleet")
+        : t(locale, "modeLocal");
 
   const tabs: { id: TabId; label: string }[] = [
     { id: "overview", label: t(locale, "tabOverview") },
@@ -246,16 +249,31 @@ function bindEvents() {
     });
   });
 
+  const modeSelect = document.getElementById("settings-sync-mode") as HTMLSelectElement | null;
+  modeSelect?.addEventListener("change", () => {
+    const isMirror = modeSelect.value === "mirror";
+    const lf = document.getElementById("local-fleet-fields");
+    const mf = document.getElementById("mirror-fields");
+    if (lf) lf.style.display = isMirror ? "none" : "";
+    if (mf) mf.style.display = isMirror ? "" : "none";
+  });
+
   const form = document.getElementById("settings-form") as HTMLFormElement | null;
   form?.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     if (!currentState) return;
     const fd = new FormData(form);
+    const syncMode = String(fd.get("sync_mode") ?? "local") as SyncMode;
     const updated: AppSettings = {
       executable: String(fd.get("executable") ?? ""),
       configuration: String(fd.get("configuration") ?? ""),
       state_directory: String(fd.get("state_directory") ?? ""),
-      fleet_mode: fd.get("fleet_mode") === "true",
+      fleet_mode: syncMode !== "local",
+      sync_mode: syncMode,
+      mirror_ssh_destination: String(fd.get("mirror_ssh_destination") ?? ""),
+      mirror_remote_executable: String(fd.get("mirror_remote_executable") ?? ""),
+      mirror_remote_config: String(fd.get("mirror_remote_config") ?? ""),
+      mirror_remote_store: String(fd.get("mirror_remote_store") ?? ""),
       auto_refresh: fd.get("auto_refresh") === "on",
       refresh_interval_seconds: Number(fd.get("refresh_interval_seconds") ?? 300),
       launch_at_login: fd.get("launch_at_login") === "on",
@@ -298,7 +316,16 @@ async function init() {
       void invoke("hide_window");
     }
   });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && stateDirty) {
+      void fetchState();
+    }
+  });
   await listen("usage-state-changed", () => {
+    if (document.hidden) {
+      stateDirty = true;
+      return;
+    }
     void fetchState();
   });
   await fetchState();

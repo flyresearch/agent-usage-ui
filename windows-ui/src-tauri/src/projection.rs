@@ -1,5 +1,6 @@
 use crate::model::{CollectionResult, MessageCount, Tokens, UsageRow};
 use crate::pricing::{scaled_to_usd, CostEstimate, PriceCatalog};
+use chrono::{Duration as ChronoDuration, NaiveDate};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,6 +12,20 @@ pub struct FilterParams {
     pub model: Option<String>,
     pub start_day: Option<String>,
     pub end_day: Option<String>,
+    pub preset: Option<String>,
+}
+
+fn resolve_preset_start_day(last_day: Option<&str>, preset: Option<&str>) -> Option<String> {
+    let last = last_day?;
+    let days: i64 = match preset? {
+        "7d" => 7,
+        "30d" => 30,
+        "90d" => 90,
+        _ => return None,
+    };
+    let date = NaiveDate::parse_from_str(last, "%Y-%m-%d").ok()?;
+    let start = date - ChronoDuration::days(days - 1);
+    Some(start.format("%Y-%m-%d").to_string())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -185,7 +200,7 @@ pub fn project(
     let mut all_days_set = BTreeSet::new();
     let mut hosts = Vec::new();
     let mut sources = Vec::new();
-    let mut selected_rows: Vec<&UsageRow> = Vec::new();
+    let mut candidate_rows: Vec<&UsageRow> = Vec::new();
 
     let (mode, generated_at, complete, coverage_complete, has_data) = match result {
         CollectionResult::Local(snap) => {
@@ -226,8 +241,8 @@ pub fn project(
                 if let Some(ref d) = row.day {
                     all_days_set.insert(d.clone());
                 }
-                if host_selected && matches_row(row, filter) {
-                    selected_rows.push(row);
+                if host_selected {
+                    candidate_rows.push(row);
                 }
             }
             (
@@ -274,8 +289,8 @@ pub fn project(
                                 if let Some(ref d) = row.day {
                                     all_days_set.insert(d.clone());
                                 }
-                                if host_matches && matches_row(row, filter) {
-                                    selected_rows.push(row);
+                                if host_matches {
+                                    candidate_rows.push(row);
                                 }
                             }
                         }
@@ -312,6 +327,21 @@ pub fn project(
             )
         }
     };
+
+    let mut effective_filter = filter.clone();
+    if effective_filter
+        .start_day
+        .as_deref()
+        .is_none_or(|s| s.is_empty())
+    {
+        let anchor_last_day = all_days_set.iter().next_back().map(String::as_str);
+        effective_filter.start_day =
+            resolve_preset_start_day(anchor_last_day, effective_filter.preset.as_deref());
+    }
+    let selected_rows: Vec<&UsageRow> = candidate_rows
+        .into_iter()
+        .filter(|row| matches_row(row, &effective_filter))
+        .collect();
 
     let mut total_tokens_struct = Tokens::default();
     let mut total_messages = MessageCount {
@@ -692,5 +722,33 @@ mod tests {
         assert_eq!(filtered.overview.messages.known, 5);
         assert!(filtered.overview.messages.complete);
         assert_eq!(filtered.overview.unallocated_hour_tokens, 0);
+    }
+
+    #[test]
+    fn resolves_date_preset_server_side_in_single_pass() {
+        assert_eq!(
+            resolve_preset_start_day(Some("2026-10-12"), Some("7d")).as_deref(),
+            Some("2026-10-06")
+        );
+        assert_eq!(
+            resolve_preset_start_day(Some("2026-10-12"), Some("all")),
+            None
+        );
+        let catalog = PriceCatalog::bundled().unwrap();
+        let mut snap = sample_snapshot();
+        let mut old_row = snap.rows[0].clone();
+        old_row.day = Some("2026-11-01".into());
+        snap.rows.push(old_row);
+        let res = project(
+            &CollectionResult::Local(snap),
+            &FilterParams {
+                preset: Some("7d".into()),
+                ..Default::default()
+            },
+            &catalog,
+        )
+        .unwrap();
+        assert_eq!(res.overview.total_tokens, 4300);
+        assert_eq!(res.last_day.as_deref(), Some("2026-11-30"));
     }
 }

@@ -27,7 +27,7 @@ pub struct AppStatePayload {
 
 struct SharedState {
     settings: Mutex<AppSettings>,
-    latest: Mutex<Option<CollectionResult>>,
+    latest: Mutex<Option<Arc<CollectionResult>>>,
     last_error: Mutex<Option<String>>,
     last_refresh_at: Mutex<Option<String>>,
     last_attempt: Mutex<Option<Instant>>,
@@ -40,7 +40,7 @@ impl SharedState {
         let settings = AppSettings::load();
         let catalog = PriceCatalog::bundled().expect("bundled prices-v1.json must be valid");
         let (latest, last_error) = match collector::restore(&settings) {
-            Ok(res) => (Some(res), None),
+            Ok(res) => (Some(Arc::new(res)), None),
             Err(err) if err == "no_saved_snapshot" => (None, None),
             Err(err) => (None, Some(err)),
         };
@@ -61,8 +61,8 @@ impl SharedState {
         let last_error = self.last_error.lock().unwrap().clone();
         let last_refresh_at = self.last_refresh_at.lock().unwrap().clone();
         let latest = self.latest.lock().unwrap().clone();
-        let (projection, proj_err) = match latest {
-            Some(ref res) => match projection::project(res, filter, &self.catalog) {
+        let (projection, proj_err) = match latest.as_deref() {
+            Some(res) => match projection::project(res, filter, &self.catalog) {
                 Ok(p) => (Some(p), None),
                 Err(e) => (None, Some(e)),
             },
@@ -86,7 +86,7 @@ impl SharedState {
             return Err("collection_busy".to_string());
         }
         *self.last_attempt.lock().unwrap() = Some(Instant::now());
-        let _ = app.emit("usage-state-changed", ());
+        emit_state_changed_if_visible(app);
         update_tray_tooltip(app, "Agent Usage — Refreshing...");
 
         let settings = self.settings.lock().unwrap().clone();
@@ -94,18 +94,18 @@ impl SharedState {
         match res {
             Ok(collection) => {
                 let tooltip = build_tooltip(&collection, &self.catalog);
-                *self.latest.lock().unwrap() = Some(collection);
+                *self.latest.lock().unwrap() = Some(Arc::new(collection));
                 *self.last_error.lock().unwrap() = None;
                 *self.last_refresh_at.lock().unwrap() = Some(chrono::Utc::now().to_rfc3339());
                 self.refreshing.store(false, Ordering::SeqCst);
                 update_tray_tooltip(app, &tooltip);
-                let _ = app.emit("usage-state-changed", ());
+                emit_state_changed_if_visible(app);
                 Ok(())
             }
             Err(err) => {
-                let effective_err = if !settings.fleet_mode {
+                let effective_err = if settings.effective_mode() == "local" {
                     let mut latest_guard = self.latest.lock().unwrap();
-                    let stale_for_config = match latest_guard.as_ref() {
+                    let stale_for_config = match latest_guard.as_deref() {
                         Some(CollectionResult::Local(snap)) => {
                             !collector::check_local_config_matches(&settings, snap)
                         }
@@ -123,9 +123,17 @@ impl SharedState {
                 *self.last_error.lock().unwrap() = Some(effective_err.clone());
                 self.refreshing.store(false, Ordering::SeqCst);
                 update_tray_tooltip(app, &format!("Agent Usage — Error: {effective_err}"));
-                let _ = app.emit("usage-state-changed", ());
+                emit_state_changed_if_visible(app);
                 Err(effective_err)
             }
+        }
+    }
+}
+
+fn emit_state_changed_if_visible(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        if window.is_visible().unwrap_or(false) {
+            let _ = app.emit("usage-state-changed", ());
         }
     }
 }
@@ -206,6 +214,7 @@ fn toggle_window(app: &AppHandle, click_pos: Option<PhysicalPosition<f64>>) {
         position_near_tray(&window, click_pos);
         let _ = window.show();
         let _ = window.set_focus();
+        let _ = app.emit("usage-state-changed", ());
     }
 }
 
@@ -250,7 +259,12 @@ fn save_settings(
     let source_changed = old.executable != new_settings.executable
         || old.configuration != new_settings.configuration
         || old.state_directory != new_settings.state_directory
-        || old.fleet_mode != new_settings.fleet_mode;
+        || old.fleet_mode != new_settings.fleet_mode
+        || old.sync_mode != new_settings.sync_mode
+        || old.mirror_ssh_destination != new_settings.mirror_ssh_destination
+        || old.mirror_remote_executable != new_settings.mirror_remote_executable
+        || old.mirror_remote_config != new_settings.mirror_remote_config
+        || old.mirror_remote_store != new_settings.mirror_remote_store;
 
     *state.settings.lock().unwrap() = new_settings.clone();
 
@@ -261,7 +275,7 @@ fn save_settings(
     if source_changed {
         match collector::restore(&new_settings) {
             Ok(res) => {
-                *state.latest.lock().unwrap() = Some(res);
+                *state.latest.lock().unwrap() = Some(Arc::new(res));
                 *state.last_error.lock().unwrap() = None;
             }
             Err(err) if err == "no_saved_snapshot" => {
@@ -275,7 +289,7 @@ fn save_settings(
         }
     }
 
-    let _ = app.emit("usage-state-changed", ());
+    emit_state_changed_if_visible(&app);
     Ok(state.build_payload(&filter.unwrap_or_default()))
 }
 
@@ -413,7 +427,7 @@ pub fn run() {
 
             let initial_tooltip = {
                 let latest = shared_for_setup.latest.lock().unwrap();
-                match latest.as_ref() {
+                match latest.as_deref() {
                     Some(res) => build_tooltip(res, &shared_for_setup.catalog),
                     None => "Agent Usage".to_string(),
                 }
@@ -483,7 +497,16 @@ pub fn run() {
                 std::thread::sleep(Duration::from_millis(600));
                 let should_initial = {
                     let s = bg_state.settings.lock().unwrap();
-                    s.auto_refresh && !s.executable.is_empty() && !s.configuration.is_empty()
+                    if !s.auto_refresh {
+                        false
+                    } else if s.effective_mode() == "mirror" {
+                        !s.mirror_ssh_destination.is_empty()
+                            && !s.mirror_remote_executable.is_empty()
+                            && !s.mirror_remote_config.is_empty()
+                            && !s.mirror_remote_store.is_empty()
+                    } else {
+                        !s.executable.is_empty() && !s.configuration.is_empty()
+                    }
                 };
                 if should_initial {
                     let _ = bg_state.run_refresh(&bg_app);

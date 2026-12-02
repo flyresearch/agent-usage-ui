@@ -11,6 +11,11 @@ pub struct AppSettings {
     pub configuration: String,
     pub state_directory: String,
     pub fleet_mode: bool,
+    pub sync_mode: String,
+    pub mirror_ssh_destination: String,
+    pub mirror_remote_executable: String,
+    pub mirror_remote_config: String,
+    pub mirror_remote_store: String,
     pub auto_refresh: bool,
     pub refresh_interval_seconds: u64,
     pub launch_at_login: bool,
@@ -31,10 +36,18 @@ impl Default for AppSettings {
             .join("fleet.json");
         let local_cfg = detect_default_local_config(&home);
 
-        let (fleet_mode, configuration) = if fleet_cfg.is_file() {
-            (true, fleet_cfg.to_string_lossy().into_owned())
+        let (fleet_mode, sync_mode, configuration) = if fleet_cfg.is_file() {
+            (
+                true,
+                "fleet".to_string(),
+                fleet_cfg.to_string_lossy().into_owned(),
+            )
         } else {
-            (false, local_cfg.to_string_lossy().into_owned())
+            (
+                false,
+                "local".to_string(),
+                local_cfg.to_string_lossy().into_owned(),
+            )
         };
 
         let state_directory = data_local
@@ -48,6 +61,11 @@ impl Default for AppSettings {
             configuration,
             state_directory,
             fleet_mode,
+            sync_mode,
+            mirror_ssh_destination: String::new(),
+            mirror_remote_executable: String::new(),
+            mirror_remote_config: String::new(),
+            mirror_remote_store: String::new(),
             auto_refresh: true,
             refresh_interval_seconds: 300,
             launch_at_login: false,
@@ -120,9 +138,28 @@ impl AppSettings {
         let Ok(raw) = fs::read_to_string(&path) else {
             return Self::default();
         };
+        let has_sync_mode = serde_json::from_str::<serde_json::Value>(&raw)
+            .ok()
+            .and_then(|v| v.get("sync_mode").and_then(|m| m.as_str()).map(|s| !s.is_empty()))
+            .unwrap_or(false);
         let mut parsed: AppSettings = serde_json::from_str(&raw).unwrap_or_default();
+        if !has_sync_mode {
+            parsed.sync_mode = if parsed.fleet_mode {
+                "fleet".to_string()
+            } else {
+                "local".to_string()
+            };
+        }
         parsed.sanitize();
         parsed
+    }
+
+    pub fn effective_mode(&self) -> &str {
+        match self.sync_mode.as_str() {
+            "local" | "fleet" | "mirror" => self.sync_mode.as_str(),
+            _ if self.fleet_mode => "fleet",
+            _ => "local",
+        }
     }
 
     pub fn sanitize(&mut self) {
@@ -138,9 +175,26 @@ impl AppSettings {
         if !matches!(self.theme.as_str(), "system" | "dark" | "light") {
             self.theme = "system".to_string();
         }
+        self.sync_mode = match self.sync_mode.trim() {
+            "local" => "local".to_string(),
+            "fleet" => "fleet".to_string(),
+            "mirror" => "mirror".to_string(),
+            _ => {
+                if self.fleet_mode {
+                    "fleet".to_string()
+                } else {
+                    "local".to_string()
+                }
+            }
+        };
+        self.fleet_mode = self.sync_mode != "local";
         self.executable = self.executable.trim().to_string();
         self.configuration = self.configuration.trim().to_string();
         self.state_directory = self.state_directory.trim().to_string();
+        self.mirror_ssh_destination = self.mirror_ssh_destination.trim().to_string();
+        self.mirror_remote_executable = self.mirror_remote_executable.trim().to_string();
+        self.mirror_remote_config = self.mirror_remote_config.trim().to_string();
+        self.mirror_remote_store = self.mirror_remote_store.trim().to_string();
     }
 
     pub fn save(&self) -> Result<(), String> {

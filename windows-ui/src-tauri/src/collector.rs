@@ -28,20 +28,30 @@ struct CollectorErrorEnvelope {
 }
 
 pub fn refresh(settings: &AppSettings) -> Result<CollectionResult, String> {
-    validate_paths(settings)?;
-    if settings.fleet_mode {
-        Ok(CollectionResult::Fleet(run_fleet(settings, true)?))
-    } else {
-        Ok(CollectionResult::Local(run_local_refresh(settings)?))
+    match settings.effective_mode() {
+        "mirror" => Ok(CollectionResult::Fleet(run_mirror_refresh(settings)?)),
+        "fleet" => {
+            validate_paths(settings)?;
+            Ok(CollectionResult::Fleet(run_fleet(settings, true)?))
+        }
+        _ => {
+            validate_paths(settings)?;
+            Ok(CollectionResult::Local(run_local_refresh(settings)?))
+        }
     }
 }
 
 pub fn restore(settings: &AppSettings) -> Result<CollectionResult, String> {
-    validate_paths(settings)?;
-    if settings.fleet_mode {
-        Ok(CollectionResult::Fleet(run_fleet(settings, false)?))
-    } else {
-        Ok(CollectionResult::Local(read_saved_local(settings)?))
+    match settings.effective_mode() {
+        "mirror" => Ok(CollectionResult::Fleet(read_saved_mirror(settings)?)),
+        "fleet" => {
+            validate_paths(settings)?;
+            Ok(CollectionResult::Fleet(run_fleet(settings, false)?))
+        }
+        _ => {
+            validate_paths(settings)?;
+            Ok(CollectionResult::Local(read_saved_local(settings)?))
+        }
     }
 }
 
@@ -131,6 +141,100 @@ fn run_fleet(settings: &AppSettings, sync: bool) -> Result<FleetSnapshot, String
         ],
         timeout,
     )?;
+    FleetSnapshot::decode_and_validate(&data)
+}
+
+fn posix_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\"'\"'"))
+}
+
+fn is_valid_ssh_destination(dest: &str) -> bool {
+    !dest.is_empty()
+        && dest.len() <= 255
+        && !dest.starts_with('-')
+        && dest
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-@:".contains(&b))
+}
+
+fn is_valid_remote_path(path: &str) -> bool {
+    !path.is_empty() && path.len() <= 4096 && !path.chars().any(char::is_control)
+}
+
+fn build_mirror_remote_command(settings: &AppSettings) -> Result<String, String> {
+    if !is_valid_remote_path(&settings.mirror_remote_executable)
+        || !is_valid_remote_path(&settings.mirror_remote_config)
+        || !is_valid_remote_path(&settings.mirror_remote_store)
+    {
+        return Err("invalid_mirror_config".to_string());
+    }
+    let args = [
+        settings.mirror_remote_executable.as_str(),
+        "fleet-report",
+        "--config",
+        settings.mirror_remote_config.as_str(),
+        "--store",
+        settings.mirror_remote_store.as_str(),
+    ];
+    Ok(args
+        .into_iter()
+        .map(posix_quote)
+        .collect::<Vec<_>>()
+        .join(" "))
+}
+
+fn run_mirror_refresh(settings: &AppSettings) -> Result<FleetSnapshot, String> {
+    if settings.state_directory.is_empty() {
+        return Err("state_dir_missing".to_string());
+    }
+    if !is_valid_ssh_destination(&settings.mirror_ssh_destination) {
+        return Err("invalid_ssh_destination".to_string());
+    }
+    let remote_cmd = build_mirror_remote_command(settings)?;
+    #[cfg(windows)]
+    let ssh = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
+        .join("System32\\OpenSSH\\ssh.exe");
+    #[cfg(not(windows))]
+    let ssh = PathBuf::from("/usr/bin/ssh");
+
+    let ssh_str = ssh.to_string_lossy().into_owned();
+    let args = [
+        "-T",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "ServerAliveInterval=10",
+        "-o",
+        "ServerAliveCountMax=2",
+        "--",
+        settings.mirror_ssh_destination.as_str(),
+        remote_cmd.as_str(),
+    ];
+    let data = execute_process(&ssh_str, &args, Duration::from_secs(30), true)?;
+    let snapshot = FleetSnapshot::decode_and_validate(&data)?;
+    let state_dir = PathBuf::from(&settings.state_directory);
+    fs::create_dir_all(&state_dir).map_err(|_| "state_dir_create_failed".to_string())?;
+    publish_atomic(&data, &state_dir.join("mirror-snapshot.json"))?;
+    Ok(snapshot)
+}
+
+fn read_saved_mirror(settings: &AppSettings) -> Result<FleetSnapshot, String> {
+    if settings.state_directory.is_empty() {
+        return Err("state_dir_missing".to_string());
+    }
+    let snap_path = Path::new(&settings.state_directory).join("mirror-snapshot.json");
+    if !snap_path.is_file() {
+        return Err("no_saved_snapshot".to_string());
+    }
+    let meta = fs::metadata(&snap_path).map_err(|_| "snapshot_read_failed".to_string())?;
+    if meta.len() as usize > OUTPUT_LIMIT_BYTES {
+        return Err("output_too_large".to_string());
+    }
+    let data = fs::read(&snap_path).map_err(|_| "snapshot_read_failed".to_string())?;
     FleetSnapshot::decode_and_validate(&data)
 }
 
@@ -235,11 +339,44 @@ fn execute_collector(
     args: &[&str],
     timeout: Duration,
 ) -> Result<Vec<u8>, String> {
+    execute_process(executable, args, timeout, false)
+}
+
+fn execute_process(
+    executable: &str,
+    args: &[&str],
+    timeout: Duration,
+    clean_env: bool,
+) -> Result<Vec<u8>, String> {
     let mut cmd = Command::new(executable);
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+
+    if clean_env {
+        cmd.env_clear();
+        for key in [
+            "HOME",
+            "USERPROFILE",
+            "HOMEDRIVE",
+            "HOMEPATH",
+            "SystemRoot",
+            "SystemDrive",
+            "WINDIR",
+            "ProgramData",
+            "ALLUSERSPROFILE",
+            "PATH",
+            "TMPDIR",
+            "TEMP",
+            "TMP",
+            "SSH_AUTH_SOCK",
+        ] {
+            if let Some(v) = std::env::var_os(key) {
+                cmd.env(key, v);
+            }
+        }
+    }
 
     #[cfg(windows)]
     {
@@ -344,4 +481,28 @@ fn execute_collector(
     }
 
     Ok(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mirror_command_quotes_paths_and_rejects_bad_destinations() {
+        assert!(is_valid_ssh_destination("primary-host"));
+        assert!(is_valid_ssh_destination("operator@synthetic-host.example"));
+        assert!(!is_valid_ssh_destination("-oProxyCommand=bad"));
+        assert!(!is_valid_ssh_destination("host;evil"));
+        assert!(!is_valid_ssh_destination("host with space"));
+
+        let mut s = AppSettings::default();
+        s.mirror_remote_executable = "/opt/bin/agent-usage".into();
+        s.mirror_remote_config = "/var/lib/agent-usage/fleet.json".into();
+        s.mirror_remote_store = "/var/lib/agent-usage/state dir/fleet.db".into();
+        let cmd = build_mirror_remote_command(&s).unwrap();
+        assert_eq!(
+            cmd,
+            "'/opt/bin/agent-usage' 'fleet-report' '--config' '/var/lib/agent-usage/fleet.json' '--store' '/var/lib/agent-usage/state dir/fleet.db'"
+        );
+    }
 }

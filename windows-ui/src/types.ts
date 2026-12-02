@@ -118,11 +118,18 @@ export interface DashboardProjection {
   sources: SourceDiagnostic[];
 }
 
+export type SyncMode = "local" | "fleet" | "mirror";
+
 export interface AppSettings {
   executable: string;
   configuration: string;
   state_directory: string;
   fleet_mode: boolean;
+  sync_mode: SyncMode;
+  mirror_ssh_destination: string;
+  mirror_remote_executable: string;
+  mirror_remote_config: string;
+  mirror_remote_store: string;
   auto_refresh: boolean;
   refresh_interval_seconds: number;
   launch_at_login: boolean;
@@ -145,6 +152,7 @@ export interface FilterParams {
   model?: string | null;
   start_day?: string | null;
   end_day?: string | null;
+  preset?: DatePreset | null;
 }
 
 export type TabId = "overview" | "daily" | "hourly" | "models" | "agents" | "settings";
