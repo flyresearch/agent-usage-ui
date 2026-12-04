@@ -140,7 +140,7 @@ struct DailyView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
-                VStack(spacing: 2) {
+                LazyVStack(spacing: 2) {
                     ForEach(rows, id: \.date) { row in
                         dayItem(row)
                     }

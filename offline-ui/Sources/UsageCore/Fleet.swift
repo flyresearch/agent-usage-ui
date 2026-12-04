@@ -36,7 +36,7 @@ public struct FleetSnapshot: Codable, Sendable {
             for time in [host.last_success_at,host.last_attempt_at].compactMap({$0}) {guard validInstant(time) else {throw UsageError.invalidSnapshot}}
             if let snapshot=host.snapshot {
                 guard snapshot.host_id==host.host_id,host.state != "never_collected",host.last_success_at != nil else {throw UsageError.invalidSnapshot}
-                _=try UsageSnapshot.decode(JSONEncoder().encode(snapshot))
+                try snapshot.validate()
                 if host.included {sum=try sum.adding(snapshot.totals);any=true;coverage = coverage && snapshot.coverage_complete}
             } else {
                 guard host.state=="never_collected",!host.included,host.last_success_at==nil else {throw UsageError.invalidSnapshot}

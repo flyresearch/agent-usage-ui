@@ -40,10 +40,10 @@ public struct PriceCatalog:Decodable,Sendable {
     }
     private static let posixLocale = Locale(identifier:"en_US_POSIX")
     private static let million = Decimal(1_000_000)
-    private static func parseRate(_ text:String) throws -> Decimal {
+    private static func perTokenRate(_ text:String) throws -> Decimal {
         guard text.range(of:"^[0-9]+(\\.[0-9]{1,9})?$",options:.regularExpression) != nil,
               let n=Decimal(string:text,locale:posixLocale),n>=0,n<=1_000_000 else {throw UsageError.invalidSnapshot}
-        return n
+        return n / Self.million
     }
     public static func decode(_ data:Data) throws -> Self {
         var c=try JSONDecoder().decode(Self.self,from:data)
@@ -52,11 +52,11 @@ public struct PriceCatalog:Decodable,Sendable {
         parsed.reserveCapacity(c.rates.count)
         for (key,rate) in c.rates {
             guard label(key),URL(string:rate.source)?.scheme=="https" else {throw UsageError.invalidSnapshot}
-            let input=try parseRate(rate.input)
-            let cacheRead=try parseRate(rate.cache_read)
-            let cacheWrite=try rate.cache_write.map(parseRate)
-            let output=try parseRate(rate.output)
-            let reasoning=try parseRate(rate.reasoning)
+            let input=try perTokenRate(rate.input)
+            let cacheRead=try perTokenRate(rate.cache_read)
+            let cacheWrite=try rate.cache_write.map(perTokenRate)
+            let output=try perTokenRate(rate.output)
+            let reasoning=try perTokenRate(rate.reasoning)
             parsed[key]=ParsedRate(input:input,cacheRead:cacheRead,cacheWrite:cacheWrite,output:output,reasoning:reasoning)
         }
         c.parsedRates=parsed
@@ -84,14 +84,14 @@ public struct PriceCatalog:Decodable,Sendable {
         let total=try row.tokens.total
         guard let rate=parsedRates[row.model] else {return total==0 ? Decimal.zero:nil}
         var result=Decimal.zero
-        if row.tokens.input>0 {result += Decimal(row.tokens.input)*rate.input/Self.million}
-        if row.tokens.cache_read>0 {result += Decimal(row.tokens.cache_read)*rate.cacheRead/Self.million}
+        if row.tokens.input>0 {result += Decimal(row.tokens.input)*rate.input}
+        if row.tokens.cache_read>0 {result += Decimal(row.tokens.cache_read)*rate.cacheRead}
         if row.tokens.cache_write>0 {
             guard let cacheWrite=rate.cacheWrite else {return nil}
-            result += Decimal(row.tokens.cache_write)*cacheWrite/Self.million
+            result += Decimal(row.tokens.cache_write)*cacheWrite
         }
-        if row.tokens.output>0 {result += Decimal(row.tokens.output)*rate.output/Self.million}
-        if row.tokens.reasoning>0 {result += Decimal(row.tokens.reasoning)*rate.reasoning/Self.million}
+        if row.tokens.output>0 {result += Decimal(row.tokens.output)*rate.output}
+        if row.tokens.reasoning>0 {result += Decimal(row.tokens.reasoning)*rate.reasoning}
         guard !result.isNaN else {throw UsageError.overflow}
         return result
     }

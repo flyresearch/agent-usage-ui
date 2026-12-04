@@ -63,22 +63,27 @@ public struct UsageSnapshot: Codable, Sendable {
     public let sqlite_version: String?
     public static func decode(_ data: Data) throws -> UsageSnapshot {
         let snapshot = try JSONDecoder().decode(Self.self, from: data)
-        guard snapshot.schema_version == 1, snapshot.complete, snapshot.timezone == "Asia/Singapore", label(snapshot.host_id), fingerprint(snapshot.configuration_fingerprint) else {throw UsageError.invalidSnapshot}
+        try snapshot.validate()
+        return snapshot
+    }
+    func validate() throws {
+        guard self.schema_version == 1, self.complete, self.timezone == "Asia/Singapore", label(self.host_id), fingerprint(self.configuration_fingerprint) else {throw UsageError.invalidSnapshot}
         let instant=ISO8601DateFormatter()
         instant.formatOptions=[.withInternetDateTime,.withFractionalSeconds]
         let seconds=ISO8601DateFormatter()
-        guard instant.date(from:snapshot.generated_at) != nil || seconds.date(from:snapshot.generated_at) != nil else {throw UsageError.invalidSnapshot}
-        guard snapshot.sources.allSatisfy({["ok","empty","partial","unmetered"].contains($0.status)}) else {throw UsageError.invalidSnapshot}
-        let ids = Set(snapshot.sources.map(\.source_id))
-        guard ids.count == snapshot.sources.count, ids.allSatisfy(label) else {throw UsageError.invalidSnapshot}
+        guard instant.date(from:self.generated_at) != nil || seconds.date(from:self.generated_at) != nil else {throw UsageError.invalidSnapshot}
+        guard self.sources.allSatisfy({["ok","empty","partial","unmetered"].contains($0.status)}) else {throw UsageError.invalidSnapshot}
+        let ids = Set(self.sources.map(\.source_id))
+        guard ids.count == self.sources.count, ids.allSatisfy(label) else {throw UsageError.invalidSnapshot}
         let formatter=DateFormatter();formatter.locale=Locale(identifier:"en_US_POSIX");formatter.calendar=Calendar(identifier:.gregorian);formatter.timeZone=TimeZone(secondsFromGMT:8*3600);formatter.dateFormat="yyyy-MM-dd";formatter.isLenient=false
         var sum = Tokens()
-        for row in snapshot.rows {
+        var validatedDays = Set<String>()
+        for row in self.rows {
             if let hour=row.hour, !(0...23).contains(hour) || row.day == nil || row.time_basis != "event_timestamp" {throw UsageError.invalidSnapshot}
             if let role=row.execution_role, !["main","subagent"].contains(role) {throw UsageError.invalidSnapshot}
             guard ids.contains(row.source_id), label(row.model), ["codex","claude","agy","hermes","openclaw","workbuddy"].contains(row.agent),
                   row.day == nil ? ["unallocated","unallocated_interval"].contains(row.time_basis) : ["event_timestamp","aggregate_interval"].contains(row.time_basis) else {throw UsageError.invalidSnapshot}
-            if let day = row.day {
+            if let day = row.day, validatedDays.insert(day).inserted {
                 guard day.utf8.count == 10, let date=formatter.date(from:day), formatter.string(from:date)==day else {throw UsageError.invalidSnapshot}
             }
             if let kind=row.usage_kind, !["main","auxiliary","residual"].contains(kind) {throw UsageError.invalidSnapshot}
@@ -101,9 +106,8 @@ public struct UsageSnapshot: Codable, Sendable {
             }
             sum = try sum.adding(row.tokens)
         }
-        guard sum == snapshot.totals else {throw UsageError.invalidSnapshot}
-        try snapshot.recent_activity?.validate(snapshot:snapshot)
-        return snapshot
+        guard sum == self.totals else {throw UsageError.invalidSnapshot}
+        try self.recent_activity?.validate(snapshot:self)
     }
     public func selected(agent: String? = nil, model: String? = nil, start: String? = nil, end: String? = nil) -> [UsageRow] {
         rows.filter { row in

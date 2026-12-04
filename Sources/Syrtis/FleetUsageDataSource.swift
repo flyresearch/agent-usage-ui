@@ -109,7 +109,11 @@ actor FleetUsageDataSource: UsageDataSource {
         let groups=Dictionary(grouping:rs,by:{$0.agent+"|"+$0.model+"|"+($0.provider ?? "unknown")})
         let entries=try groups.keys.sorted().map {key -> [String:Any] in
             let rows=groups[key]!;let first=rows[0];let t=try UsageSnapshot.total(rows)
-            var v=try tokens(t).mapValues{$0 as Any};v["client"]=first.agent;v["model"]=first.model;v["provider"]=first.provider ?? "unknown";v["total"]=try int(t.total);v["messageCount"]=try messageCount(rows);v["cost"]=try cost(rows);v["costEstimate"]=try pricing?.summary(rows).doubleValue;return v
+            var v=try tokens(t).mapValues{$0 as Any};v["client"]=first.agent;v["model"]=first.model;v["provider"]=first.provider ?? "unknown";v["total"]=try int(t.total);v["messageCount"]=try messageCount(rows)
+            let estimate = try pricing?.summary(rows).doubleValue
+            v["cost"] = estimate ?? 0
+            v["costEstimate"] = estimate
+            return v
         }
         return try decode(["entries":entries,"totalInput":int(sum.input),"totalOutput":int(sum.output),"totalCacheRead":int(sum.cache_read),"totalCacheWrite":int(sum.cache_write),"totalMessages":try messageCount(rs),"totalCost":try cost(rs)],as:ModelReport.self)
     }
@@ -136,7 +140,10 @@ actor FleetUsageDataSource: UsageDataSource {
             v["hour"]=hour;v["clients"]=Set(rows.map(\.agent)).sorted();v["models"]=Set(rows.map(\.model)).sorted()
             v["total"]=try int(t.total);v["messageCount"]=try messageCount(rows);v["messageCountComplete"]=count.complete
             // DTO compatibility only: the offline view never presents this as a known turn count.
-            v["turnCount"]=0;v["cost"]=try cost(rows);v["costEstimate"]=try pricing?.summary(rows).doubleValue
+            v["turnCount"]=0
+            let estimate = try pricing?.summary(rows).doubleValue
+            v["cost"] = estimate ?? 0
+            v["costEstimate"] = estimate
             return v
         }
         return try decode(["entries":entries,"totalCost":try cost(allocated),
@@ -153,7 +160,9 @@ actor FleetUsageDataSource: UsageDataSource {
             var v=try tokens(t).mapValues { $0 as Any }
             v["agent"]=role;v["clients"]=Set(rows.map(\.agent)).sorted();v["total"]=try int(t.total)
             v["messages"]=try messageCount(rows);v["messageCountComplete"]=count.complete
-            v["cost"]=try cost(rows);v["costEstimate"]=try pricing?.summary(rows).doubleValue
+            let estimate = try pricing?.summary(rows).doubleValue
+            v["cost"] = estimate ?? 0
+            v["costEstimate"] = estimate
             return v
         }
         return try decode(["entries":entries,"totalCost":try cost(rs),"totalMessages":try messageCount(rs),
