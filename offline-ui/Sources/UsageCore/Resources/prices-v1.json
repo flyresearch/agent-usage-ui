@@ -58,6 +58,14 @@
       "reasoning": "20",
       "source": "https://platform.claude.com/docs/en/about-claude/pricing"
     },
+    "claude-opus-5-5-medium": {
+      "cache_read": "0.2",
+      "cache_write": "5",
+      "input": "4",
+      "output": "20",
+      "reasoning": "20",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
     "claude-sonnet-4-6": {
       "cache_read": "0.3",
       "cache_write": "3.75",
@@ -257,8 +265,16 @@
       "output": "40",
       "reasoning": "40",
       "source": "https://developers.openai.com/api/docs/models/gpt-6.2-astra"
+    },
+    "qwen3.8-27b-uncensored": {
+      "cache_read": "0.1",
+      "cache_write": null,
+      "input": "0.5",
+      "output": "3",
+      "reasoning": "3",
+      "source": "https://tokenflow.dev/capabilities"
     }
   },
   "schema_version": 1,
-  "version": "2026-11-30.standard-v1"
+  "version": "2026-12-04.standard-v1"
 }

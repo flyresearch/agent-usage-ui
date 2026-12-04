@@ -58,7 +58,16 @@ func decodeFleet(_ value:[String:Any]) throws ->FleetSnapshot {try FleetSnapshot
             var v=fixture();var rows=v["rows"] as! [[String:Any]];var tokens=rows[0]["tokens"] as! [String:UInt64];tokens["cache_write"]=1;rows[0]["tokens"]=tokens;v["rows"]=rows;var total=v["totals"] as! [String:UInt64];total["cache_write"]=1;v["totals"]=total
             try require(catalog.estimate(decode(v).rows[0])==nil)
             var bad=rates;bad["currency"]="EUR";try rejects {_=try PriceCatalog.decode(JSONSerialization.data(withJSONObject:bad))}
-            try require(!PriceCatalog.bundled().rates.isEmpty)
+            let bundled = try PriceCatalog.bundled()
+            var fixtureValue = fixture()
+            var modelRows = fixtureValue["rows"] as! [[String:Any]]
+            modelRows[0]["model"] = "qwen3.8-27b-uncensored"
+            modelRows[1]["model"] = "claude-opus-5-5-medium"
+            fixtureValue["rows"] = modelRows
+            let pricedRows = try decode(fixtureValue).rows
+            try require(bundled.estimate(pricedRows[0]) == Decimal(string:"0.000030"))
+            try require(bundled.estimate(pricedRows[1]) == Decimal(string:"0.000120"))
+            try require(bundled.summary(pricedRows).complete)
         }
         check("message_partial_coverage_and_overflow") {
             let old=try decode(fixture());try require(MessageCount.total(old.rows)==MessageCount())
