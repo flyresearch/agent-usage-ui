@@ -63,7 +63,21 @@ public struct PriceCatalog:Decodable,Sendable {
         return c
     }
     public static func bundled() throws -> Self {
-        guard let url=Bundle.module.url(forResource:"prices-v1",withExtension:"json",subdirectory:"Resources") else {throw UsageError.invalidSnapshot}
+        let resources: Bundle
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            // SwiftPM's generated accessor can fall back to the development checkout.
+            // Both macOS packagers install the module inside Contents/Resources.
+            let moduleNames = ["Syrtis_UsageCore", "AgentUsageOffline_UsageCore"]
+            guard let packaged = moduleNames.lazy.compactMap({ name in
+                Bundle.main.url(forResource: name, withExtension: "bundle").flatMap(Bundle.init(url:))
+            }).first else { throw UsageError.invalidSnapshot }
+            resources = packaged
+        } else {
+            resources = Bundle.module
+        }
+        guard let url = resources.url(forResource: "prices-v1", withExtension: "json", subdirectory: "Resources") else {
+            throw UsageError.invalidSnapshot
+        }
         return try decode(Data(contentsOf:url))
     }
     public func estimate(_ row:UsageRow) throws -> Decimal? {

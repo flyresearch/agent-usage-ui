@@ -59,13 +59,15 @@ func decodeFleet(_ value:[String:Any]) throws ->FleetSnapshot {try FleetSnapshot
             try require(catalog.estimate(decode(v).rows[0])==nil)
             var bad=rates;bad["currency"]="EUR";try rejects {_=try PriceCatalog.decode(JSONSerialization.data(withJSONObject:bad))}
             let bundled = try PriceCatalog.bundled()
-            var fixtureValue = fixture()
+            // Reuse the fixture above with one cache-write token. TokenFlow prices
+            // this token as uncached input in addition to the ordinary input.
+            var fixtureValue = v
             var modelRows = fixtureValue["rows"] as! [[String:Any]]
             modelRows[0]["model"] = "qwen3.8-27b-uncensored"
             modelRows[1]["model"] = "claude-opus-5-5-medium"
             fixtureValue["rows"] = modelRows
             let pricedRows = try decode(fixtureValue).rows
-            try require(bundled.estimate(pricedRows[0]) == Decimal(string:"0.000030"))
+            try require(bundled.estimate(pricedRows[0]) == Decimal(string:"0.0000305"))
             try require(bundled.estimate(pricedRows[1]) == Decimal(string:"0.000120"))
             try require(bundled.summary(pricedRows).complete)
         }

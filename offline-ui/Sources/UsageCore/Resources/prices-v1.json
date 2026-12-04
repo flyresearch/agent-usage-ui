@@ -268,7 +268,7 @@
     },
     "qwen3.8-27b-uncensored": {
       "cache_read": "0.1",
-      "cache_write": null,
+      "cache_write": "0.5",
       "input": "0.5",
       "output": "3",
       "reasoning": "3",
@@ -276,5 +276,5 @@
     }
   },
   "schema_version": 1,
-  "version": "2026-12-04.standard-v1"
+  "version": "2026-12-04.standard-v2"
 }
