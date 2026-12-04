@@ -83,10 +83,6 @@ actor FleetUsageDataSource: UsageDataSource {
                                   cacheRead: int(tokens.cache_read), cacheWrite: int(tokens.cache_write),
                                   reasoning: int(tokens.reasoning))
     }
-    private func tokens(_ t:Tokens) throws -> [String:Int64] {
-        _=try int(t.total)
-        return try ["input":int(t.input),"output":int(t.output),"cacheRead":int(t.cache_read),"cacheWrite":int(t.cache_write),"reasoning":int(t.reasoning)]
-    }
     private func decode<T:Decodable>(_ value:Any,as:T.Type) throws -> T {try JSONDecoder().decode(T.self,from:JSONSerialization.data(withJSONObject:value))}
     func graph(year:String?,priority:TaskPriority) async throws -> UsagePayload {try projectGraph(await result(),year:year)}
     func refreshGraph(year:String?,priority:TaskPriority) async throws -> UsagePayload {try projectGraph(await result(force:true),year:year)}
@@ -155,18 +151,33 @@ actor FleetUsageDataSource: UsageDataSource {
         return try projectModels(result,year:year)
     }
     func projectModels(_ result:CollectionResult,year:String?) throws -> ModelReport {
-        let rs=try rows(result,year:year);let sum=try UsageSnapshot.total(rs)
-        let groups=Dictionary(grouping:rs,by:{$0.agent+"|"+$0.model+"|"+($0.provider ?? "unknown")})
-        let entries=try groups.keys.sorted().map {key -> [String:Any] in
-            let rows=groups[key]!;let first=rows[0];let t=try UsageSnapshot.total(rows)
-            var v=try tokens(t).mapValues{$0 as Any};v["client"]=first.agent;v["model"]=first.model;v["provider"]=first.provider ?? "unknown";v["total"]=try int(t.total);v["messageCount"]=try messageCount(rows)
-            let estimate = try pricing?.summary(rows).doubleValue
-            v["cost"] = estimate ?? 0
-            v["costEstimate"] = estimate
-            return v
+        let rows = try rows(result, year: year)
+        let sum = try UsageSnapshot.total(rows)
+        let groups = Dictionary(grouping: rows) { $0.agent + "|" + $0.model + "|" + ($0.provider ?? "unknown") }
+        var totalCost: Decimal?
+        let entries = try groups.keys.sorted().map { key in
+            let group = groups[key]!
+            let first = group[0]
+            let t = try breakdown(UsageSnapshot.total(group))
+            let estimate = try groupCost(group, accumulating: &totalCost)
+            return try ModelReportEntry(
+                client: first.agent, model: first.model, provider: first.provider ?? "unknown",
+                input: t.input, output: t.output, cacheRead: t.cacheRead, cacheWrite: t.cacheWrite,
+                reasoning: t.reasoning, total: t.total, messageCount: messageCount(group),
+                cost: estimate ?? 0, msPer1kTokens: nil, costEstimate: estimate)
         }
-        return try decode(["entries":entries,"totalInput":int(sum.input),"totalOutput":int(sum.output),"totalCacheRead":int(sum.cache_read),"totalCacheWrite":int(sum.cache_write),"totalMessages":try messageCount(rs),"totalCost":try cost(rs)],as:ModelReport.self)
+        return try ModelReport(entries: entries, totalInput: int(sum.input), totalOutput: int(sum.output),
+                               totalCacheRead: int(sum.cache_read), totalCacheWrite: int(sum.cache_write),
+                               totalMessages: messageCount(rows), totalCost: NSDecimalNumber(decimal: totalCost ?? 0).doubleValue,
+                               pricingUpdatedAt: nil)
     }
+
+    private func groupCost(_ rows: [UsageRow], accumulating total: inout Decimal?) throws -> Double? {
+        guard let amount = try pricing?.summary(rows).usd else { return nil }
+        total = (total ?? .zero) + amount
+        return NSDecimalNumber(decimal: amount).doubleValue
+    }
+
     private func messageCount(_ rows:[UsageRow]) throws -> Int {
         guard let n=Int(exactly:try MessageCount.total(rows).known) else {throw FleetSourceError.outOfRange};return n
     }
@@ -184,40 +195,45 @@ actor FleetUsageDataSource: UsageDataSource {
         _ = try int(UsageSnapshot.total(rs).total)
         let allocated = rs.filter { $0.day != nil && $0.hour != nil }
         let groups = Dictionary(grouping:allocated) { $0.day! + String(format:" %02d:00",$0.hour!) }
-        let entries = try groups.keys.sorted().map { hour -> [String:Any] in
-            let rows=groups[hour]!, t=try UsageSnapshot.total(rows), count=try MessageCount.total(rows)
-            var v=try tokens(t).mapValues { $0 as Any }
-            v["hour"]=hour;v["clients"]=Set(rows.map(\.agent)).sorted();v["models"]=Set(rows.map(\.model)).sorted()
-            v["total"]=try int(t.total);v["messageCount"]=try messageCount(rows);v["messageCountComplete"]=count.complete
-            // DTO compatibility only: the offline view never presents this as a known turn count.
-            v["turnCount"]=0
-            let estimate = try pricing?.summary(rows).doubleValue
-            v["cost"] = estimate ?? 0
-            v["costEstimate"] = estimate
-            return v
+        var totalCost: Decimal? = allocated.isEmpty && pricing != nil ? .zero : nil
+        let entries = try groups.keys.sorted().map { hour in
+            let group = groups[hour]!
+            let t = try breakdown(UsageSnapshot.total(group))
+            let count = try MessageCount.total(group)
+            guard let messages = Int(exactly: count.known) else { throw FleetSourceError.outOfRange }
+            let estimate = try groupCost(group, accumulating: &totalCost)
+            return HourlyReportEntry(
+                hour: hour, clients: Set(group.map(\.agent)).sorted(), models: Set(group.map(\.model)).sorted(),
+                input: t.input, output: t.output, cacheRead: t.cacheRead, cacheWrite: t.cacheWrite,
+                reasoning: t.reasoning, total: t.total, messageCount: messages, turnCount: 0,
+                costEstimate: estimate, messageCountComplete: count.complete, cost: estimate ?? 0)
         }
-        return try decode(["entries":entries,"totalCost":try cost(allocated),
-            "costEstimate":try pricing?.summary(allocated).doubleValue as Any? ?? NSNull(),
-            "unallocatedTokens":int(UsageSnapshot.total(rs.filter{$0.hour == nil}).total),
-            "hourCoverageComplete":allocated.count == rs.count],as:HourlyReport.self)
+        let estimate = totalCost.map { NSDecimalNumber(decimal: $0).doubleValue }
+        return try HourlyReport(entries: entries, unallocatedTokens: int(UsageSnapshot.total(rs.filter { $0.hour == nil }).total),
+                                hourCoverageComplete: allocated.count == rs.count, costEstimate: estimate, totalCost: estimate ?? 0)
     }
-    func projectAgents(_ result:CollectionResult, year:String?, clients:[String]?) throws -> AgentsReport {
-        let rs=try scopedRows(result,year:year,clients:clients)
-        _ = try int(UsageSnapshot.total(rs).total)
-        let groups=Dictionary(grouping:rs) { $0.execution_role ?? "unknown" }
-        let entries=try groups.keys.sorted().map { role -> [String:Any] in
-            let rows=groups[role]!,t=try UsageSnapshot.total(rows),count=try MessageCount.total(rows)
-            var v=try tokens(t).mapValues { $0 as Any }
-            v["agent"]=role;v["clients"]=Set(rows.map(\.agent)).sorted();v["total"]=try int(t.total)
-            v["messages"]=try messageCount(rows);v["messageCountComplete"]=count.complete
-            let estimate = try pricing?.summary(rows).doubleValue
-            v["cost"] = estimate ?? 0
-            v["costEstimate"] = estimate
-            return v
+
+    func projectAgents(_ result: CollectionResult, year: String?, clients: [String]?) throws -> AgentsReport {
+        let rows = try scopedRows(result, year: year, clients: clients)
+        _ = try int(UsageSnapshot.total(rows).total)
+        let groups = Dictionary(grouping: rows) { $0.execution_role ?? "unknown" }
+        var totalCost: Decimal? = rows.isEmpty && pricing != nil ? .zero : nil
+        let entries = try groups.keys.sorted().map { role in
+            let group = groups[role]!
+            let t = try breakdown(UsageSnapshot.total(group))
+            let count = try MessageCount.total(group)
+            guard let messages = Int(exactly: count.known) else { throw FleetSourceError.outOfRange }
+            let estimate = try groupCost(group, accumulating: &totalCost)
+            return AgentReportEntry(
+                agent: role, clients: Set(group.map(\.agent)).sorted(),
+                input: t.input, output: t.output, cacheRead: t.cacheRead, cacheWrite: t.cacheWrite,
+                reasoning: t.reasoning, total: t.total, costEstimate: estimate,
+                messageCountComplete: count.complete, cost: estimate ?? 0, messages: messages)
         }
-        return try decode(["entries":entries,"totalCost":try cost(rs),"totalMessages":try messageCount(rs),
-            "costEstimate":try pricing?.summary(rs).doubleValue as Any? ?? NSNull(),
-            "unclassifiedTokens":int(UsageSnapshot.total(rs.filter{$0.execution_role == nil}).total)],as:AgentsReport.self)
+        let estimate = totalCost.map { NSDecimalNumber(decimal: $0).doubleValue }
+        return try AgentsReport(entries: entries,
+                                unclassifiedTokens: int(UsageSnapshot.total(rows.filter { $0.execution_role == nil }).total),
+                                costEstimate: estimate, totalCost: estimate ?? 0, totalMessages: messageCount(rows))
     }
     func hourlyReport(year:String?,clients:[String]?,priority:TaskPriority) async throws -> HourlyReport {
         try projectHourly(await result(),year:year,clients:clients)

@@ -30,6 +30,38 @@ public enum CollectionResult: Sendable {
     case fleet(FleetSnapshot)
 }
 public enum LocalCollector {
+    private final class SnapshotReader: @unchecked Sendable {
+        private let lock = NSLock()
+        private var hosts = [String: UsageSnapshot]()
+        private var local: (data: Data, snapshot: UsageSnapshot)?
+
+        func fleetSnapshot(_ data: Data) throws -> FleetSnapshot {
+            // Swift String equality folds canonically equivalent Unicode, whereas the
+            // protocol validates ASCII labels byte-for-byte. Unescaped ASCII JSON has
+            // an unambiguous representation for every decoded string.
+            guard data.allSatisfy({ $0 < 128 && $0 != 0x5c }) else {
+                return try FleetSnapshot.decode(data)
+            }
+            return try lock.withLock {
+                let fleet = try FleetSnapshot.decode(data, previouslyValidated: hosts)
+                hosts = Dictionary(uniqueKeysWithValues: fleet.hosts.compactMap { host in
+                    host.snapshot.map { (host.host_id, $0) }
+                })
+                return fleet
+            }
+        }
+
+        func localSnapshot(_ data: Data) throws -> UsageSnapshot {
+            try lock.withLock {
+                if let local, local.data == data { return local.snapshot }
+                let snapshot = try UsageSnapshot.decode(data)
+                local = (data, snapshot)
+                return snapshot
+            }
+        }
+    }
+    private static let reader = SnapshotReader()
+
     /// Upgrade an app-owned bundled collector without overriding a custom CLI.
     /// The executable path alone is insufficient: require the owned bundle ID.
     public static func reboundSettings(_ settings:CollectorSettings,currentExecutable:URL?) -> CollectorSettings {
@@ -44,7 +76,7 @@ public enum LocalCollector {
         try withLocalLock(settings) {
             let state=URL(fileURLWithPath:settings.stateDirectory,isDirectory:true)
             let data=try execute(settings,arguments:["collect","--config",settings.configuration,"--cache",state.appendingPathComponent("cache.json").path],timeout:timeout)
-            let snapshot=try UsageSnapshot.decode(data)
+            let snapshot=try reader.localSnapshot(data)
             try checkConfiguration(settings,snapshot:snapshot)
             try publish(data,to:state.appendingPathComponent("snapshot.json"))
             return snapshot
@@ -66,7 +98,7 @@ public enum LocalCollector {
         if refresh {try FileManager.default.createDirectory(atPath:settings.stateDirectory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])}
         let path=URL(fileURLWithPath:settings.stateDirectory).appendingPathComponent("fleet.db").path
         let data=try execute(settings,arguments:[refresh ? "fleet-sync" : "fleet-report","--config",settings.configuration,"--store",path],timeout:refresh ? 600 : 15)
-        return try FleetSnapshot.decode(data)
+        return try reader.fleetSnapshot(data)
     }
     private struct ConfigurationIdentity:Decodable {
         let schema_version:Int
@@ -95,7 +127,7 @@ public enum LocalCollector {
         while let chunk=try handle.read(upToCount:65536),!chunk.isEmpty {
             guard data.count+chunk.count<=64*1024*1024 else {throw UsageError.outputTooLarge};data.append(chunk)
         }
-        let snapshot=try UsageSnapshot.decode(data);try checkConfiguration(settings,snapshot:snapshot);return snapshot
+        let snapshot=try reader.localSnapshot(data);try checkConfiguration(settings,snapshot:snapshot);return snapshot
     }
     private static func withLocalLock<T>(_ settings:CollectorSettings,_ body:() throws ->T) throws ->T {
         try FileManager.default.createDirectory(atPath:settings.stateDirectory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])

@@ -24,6 +24,10 @@ public struct FleetSnapshot: Codable, Sendable {
     public let totals: Tokens?
     public let hosts: [FleetHost]
     public static func decode(_ data: Data) throws -> FleetSnapshot {
+        try decode(data, previouslyValidated: [:])
+    }
+    // Only the collector supplies prior snapshots, after a successful full validation.
+    static func decode(_ data: Data, previouslyValidated: [String: UsageSnapshot]) throws -> FleetSnapshot {
         let fleet=try JSONDecoder().decode(Self.self,from:data)
         let ids=Set(fleet.hosts.map(\.host_id))
         guard fleet.schema_version==1, fleet.kind=="fleet_snapshot", !fleet.hosts.isEmpty, ids.count==fleet.hosts.count, ids.allSatisfy(label),
@@ -36,7 +40,7 @@ public struct FleetSnapshot: Codable, Sendable {
             for time in [host.last_success_at,host.last_attempt_at].compactMap({$0}) {guard validInstant(time) else {throw UsageError.invalidSnapshot}}
             if let snapshot=host.snapshot {
                 guard snapshot.host_id==host.host_id,host.state != "never_collected",host.last_success_at != nil else {throw UsageError.invalidSnapshot}
-                try snapshot.validate()
+                if previouslyValidated[host.host_id] != snapshot { try snapshot.validate() }
                 if host.included {sum=try sum.adding(snapshot.totals);any=true;coverage = coverage && snapshot.coverage_complete}
             } else {
                 guard host.state=="never_collected",!host.included,host.last_success_at==nil else {throw UsageError.invalidSnapshot}

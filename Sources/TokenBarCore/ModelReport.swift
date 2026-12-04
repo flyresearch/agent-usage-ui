@@ -25,6 +25,26 @@ public struct ModelReportEntry: Decodable, Sendable {
     /// Optional so a report serialized before this field existed still
     /// decodes.
     public let costEstimate: Double?
+
+    public init(
+        client: String, model: String, provider: String, input: Int64, output: Int64,
+        cacheRead: Int64, cacheWrite: Int64, reasoning: Int64, total: Int64, messageCount: Int,
+        cost: Double, msPer1kTokens: Double?, costEstimate: Double?
+    ) {
+        self.client = client
+        self.model = model
+        self.provider = provider
+        self.input = input
+        self.output = output
+        self.cacheRead = cacheRead
+        self.cacheWrite = cacheWrite
+        self.reasoning = reasoning
+        self.total = total
+        self.messageCount = messageCount
+        self.cost = cost
+        self.msPer1kTokens = msPer1kTokens
+        self.costEstimate = costEstimate
+    }
 }
 
 public extension ModelReportEntry {
@@ -93,6 +113,21 @@ public struct ModelReport: Decodable, Sendable {
     /// Unix-seconds time the LiteLLM pricing dataset was last fetched
     /// (drives the "Prices updated …" hint). Absent before the first fetch.
     public let pricingUpdatedAt: UInt64?
+
+    public init(
+        entries: [ModelReportEntry], totalInput: Int64, totalOutput: Int64,
+        totalCacheRead: Int64, totalCacheWrite: Int64, totalMessages: Int, totalCost: Double,
+        pricingUpdatedAt: UInt64?
+    ) {
+        self.entries = entries
+        self.totalInput = totalInput
+        self.totalOutput = totalOutput
+        self.totalCacheRead = totalCacheRead
+        self.totalCacheWrite = totalCacheWrite
+        self.totalMessages = totalMessages
+        self.totalCost = totalCost
+        self.pricingUpdatedAt = pricingUpdatedAt
+    }
 }
 
 public extension ModelReport {

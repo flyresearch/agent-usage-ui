@@ -15,6 +15,25 @@ public struct AgentReportEntry: Decodable, Sendable {
     public let messageCountComplete: Bool?
     public let cost: Double
     public let messages: Int
+
+    public init(
+        agent: String, clients: [String], input: Int64, output: Int64, cacheRead: Int64,
+        cacheWrite: Int64, reasoning: Int64, total: Int64, costEstimate: Double?,
+        messageCountComplete: Bool?, cost: Double, messages: Int
+    ) {
+        self.agent = agent
+        self.clients = clients
+        self.input = input
+        self.output = output
+        self.cacheRead = cacheRead
+        self.cacheWrite = cacheWrite
+        self.reasoning = reasoning
+        self.total = total
+        self.costEstimate = costEstimate
+        self.messageCountComplete = messageCountComplete
+        self.cost = cost
+        self.messages = messages
+    }
 }
 
 public struct AgentsReport: Decodable, Sendable {
@@ -23,4 +42,15 @@ public struct AgentsReport: Decodable, Sendable {
     public let costEstimate: Double?
     public let totalCost: Double
     public let totalMessages: Int
+
+    public init(
+        entries: [AgentReportEntry], unclassifiedTokens: Int64?, costEstimate: Double?,
+        totalCost: Double, totalMessages: Int
+    ) {
+        self.entries = entries
+        self.unclassifiedTokens = unclassifiedTokens
+        self.costEstimate = costEstimate
+        self.totalCost = totalCost
+        self.totalMessages = totalMessages
+    }
 }

@@ -18,6 +18,27 @@ public struct HourlyReportEntry: Decodable, Sendable {
     public let costEstimate: Double?
     public let messageCountComplete: Bool?
     public let cost: Double
+
+    public init(
+        hour: String, clients: [String], models: [String], input: Int64, output: Int64,
+        cacheRead: Int64, cacheWrite: Int64, reasoning: Int64, total: Int64, messageCount: Int,
+        turnCount: Int, costEstimate: Double?, messageCountComplete: Bool?, cost: Double
+    ) {
+        self.hour = hour
+        self.clients = clients
+        self.models = models
+        self.input = input
+        self.output = output
+        self.cacheRead = cacheRead
+        self.cacheWrite = cacheWrite
+        self.reasoning = reasoning
+        self.total = total
+        self.messageCount = messageCount
+        self.turnCount = turnCount
+        self.costEstimate = costEstimate
+        self.messageCountComplete = messageCountComplete
+        self.cost = cost
+    }
 }
 
 public struct HourlyReport: Decodable, Sendable {
@@ -26,4 +47,15 @@ public struct HourlyReport: Decodable, Sendable {
     public let hourCoverageComplete: Bool?
     public let costEstimate: Double?
     public let totalCost: Double
+
+    public init(
+        entries: [HourlyReportEntry], unallocatedTokens: Int64?, hourCoverageComplete: Bool?,
+        costEstimate: Double?, totalCost: Double
+    ) {
+        self.entries = entries
+        self.unallocatedTokens = unallocatedTokens
+        self.hourCoverageComplete = hourCoverageComplete
+        self.costEstimate = costEstimate
+        self.totalCost = totalCost
+    }
 }

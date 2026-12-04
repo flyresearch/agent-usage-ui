@@ -164,6 +164,51 @@ func decodeFleet(_ value:[String:Any]) throws ->FleetSnapshot {try FleetSnapshot
             }
             var v=fleetFixture();v["totals"]=NSNull();try rejects {_=try decodeFleet(v)}
         }
+        check("fleet_restore_validates_changes_after_cache_hit") {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let script = root.appendingPathComponent("collector")
+            try Data("#!/bin/sh\nexec /bin/cat \"$3\"\n".utf8).write(to: script)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+            let file = root.appendingPathComponent("report")
+            let settings = CollectorSettings(executable: script.path, configuration: file.path,
+                                             stateDirectory: root.path, fleetMode: true)
+            var report = fleetFixture()
+            func read() throws -> FleetSnapshot {
+                try JSONSerialization.data(withJSONObject: report).write(to: file)
+                return try LocalCollector.fleet(settings, refresh: false)
+            }
+            _ = try read()
+            _ = try read()
+            var hosts = report["hosts"] as! [[String: Any]]
+            var snapshot = fixture()
+            var rows = snapshot["rows"] as! [[String: Any]]
+            rows[0]["model"] = "K"
+            snapshot["rows"] = rows
+            hosts[0]["snapshot"] = snapshot
+            report["hosts"] = hosts
+            try require(try read().hosts[0].snapshot?.rows[0].model == "K")
+            // U+212A compares equal to ASCII K in Swift but is an invalid model label.
+            rows[0]["model"] = "\u{212A}"
+            snapshot["rows"] = rows
+            hosts[0]["snapshot"] = snapshot
+            report["hosts"] = hosts
+            try rejects { _ = try read() }
+            rows[0]["model"] = "K"
+            snapshot["rows"] = rows
+            hosts[0]["snapshot"] = snapshot
+            report["hosts"] = hosts
+            report["complete"] = false
+            try rejects { _ = try read() }
+            hosts[0]["state"] = "stale"
+            report["hosts"] = hosts
+            try require(try read().hosts[0].state == "stale")
+            snapshot["complete"] = false
+            hosts[0]["snapshot"] = snapshot
+            report["hosts"] = hosts
+            try rejects { _ = try read() }
+        }
         check("process_deadline_survives_ignored_term_and_inherited_stdout") {
             let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             defer {try? FileManager.default.removeItem(at:dir)}
