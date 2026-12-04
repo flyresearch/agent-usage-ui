@@ -1,7 +1,7 @@
 import Foundation
 import Darwin
 
-public struct CollectorSettings: Codable, Sendable {
+public struct CollectorSettings: Equatable, Codable, Sendable {
     public var executable: String
     public var configuration: String
     public var stateDirectory: String

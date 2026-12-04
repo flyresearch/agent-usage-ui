@@ -33,7 +33,11 @@ import TokenBarCore
         if let fleet {let host=UserDefaults.standard.string(forKey:"agentusage.selectedHost").flatMap{$0.isEmpty ? nil:$0};return !fleet.hasData(host:host)}
         return local==nil
     }
-    func accept(_ result:CollectionResult) {
+    func accept(_ result: CollectionResult, unchanged: Bool = false) {
+        if unchanged, fleet != nil || local != nil {
+            if error != nil { error = nil }
+            return
+        }
         switch result {case .fleet(let f):fleet=f;local=nil;case .local(let s):local=s;fleet=nil}
         revision=UUID()
         error=nil
@@ -46,7 +50,6 @@ import TokenBarCore
     private var animator:TrayAnimator?
     private var task:Task<Void,Never>?
     private var quotaTask:Task<Void,Never>?
-    private var clientTask:Task<Void,Never>?
     private var preferencesObserver:NSObjectProtocol?
     private var clientPreferenceSignature=""
     private var clientIDs:[String]=[]
@@ -76,17 +79,6 @@ import TokenBarCore
         preferencesObserver=NotificationCenter.default.addObserver(forName:UserDefaults.didChangeNotification,object:nil,queue:.main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.reconcileClientPreferences() }
         }
-        clientTask=Task {
-            while !Task.isCancelled {
-                do {
-                    let result=try await FleetUsageDataSource.shared.result()
-                    clientIDs=await FleetPresentation.shared.clients(result)
-                } catch UsageError.configurationChanged {clientIDs=[]}
-                catch {if FleetUIState.shared.noCurrentData {clientIDs=[]}}
-                reconcileClientItems()
-                do {try await Task.sleep(for:.seconds(10))} catch {return}
-            }
-        }
         quotaTask=Task {
             while !Task.isCancelled {
                 await FleetUsageDataSource.shared.refreshAllQuotas()
@@ -95,26 +87,37 @@ import TokenBarCore
         }
         task=Task {
             while !Task.isCancelled {
-                if TrayMode.current == .quotaLeft {
-                    let remaining=animator.quotaRemaining
-                    controller.updateTitle(remaining.map{String(format:"%.0f%%",$0)} ?? "额度 —",stale:remaining == nil)
-                    do {try await Task.sleep(for:.seconds(10))} catch {return}
-                    continue
+                let mode = TrayMode.current
+                if mode == .quotaLeft {
+                    let remaining = animator.quotaRemaining
+                    controller.updateTitle(remaining.map { String(format: "%.0f%%", $0) } ?? "额度 —", stale: remaining == nil)
                 }
                 do {
-                    let result=try await FleetUsageDataSource.shared.result()
-                    let mode=TrayMode.current
-                    var display=try await FleetPresentation.shared.menu(result,mode:mode)
-                    if mode == .tokensPerMin {
-                        if let rate=try? await LiveRate.current(source:FleetUsageDataSource.shared),rate.isFinite,rate>=0,rate<Double(UInt64.max) {
-                            display.title=(rate<10 ? String(format:"%.1f/m",rate):MenuSummary.compact(UInt64(rate))+"/m")+(FleetUIState.shared.activity?.complete == true ? "":"*")
-                        } else {display.title="速率 —"}
+                    let (result, trace) = try await FleetUsageDataSource.shared.traySample(includeTrace: mode == .tokensPerMin)
+                    let clients = await FleetPresentation.shared.clients(result)
+                    if clients != clientIDs {
+                        clientIDs = clients
+                        reconcileClientItems()
                     }
-                    guard TrayMode.current==mode else {continue}
-                    controller.updateTitle(display.title,stale:display.stale)
+                    if mode != .quotaLeft {
+                        var display = try await FleetPresentation.shared.menu(result, mode: mode)
+                        if mode == .tokensPerMin, let trace {
+                            let rate = TraceBucket.totalRate(trace, hidden: ClientRegistry.hiddenTabClients())
+                            if rate.isFinite, rate >= 0, rate < Double(UInt64.max) {
+                                display.title = (rate < 10 ? String(format: "%.1f/m", rate) : MenuSummary.compact(UInt64(rate)) + "/m")
+                                    + (FleetUIState.shared.activity?.complete == true ? "" : "*")
+                            }
+                        }
+                        if TrayMode.current == mode { controller.updateTitle(display.title, stale: display.stale) }
+                    }
                 } catch {
-                    FleetUIState.shared.error="采集失败，保留上次成功结果"
-                    controller.updateTitle("用量待刷新",stale:true)
+                    if case UsageError.configurationChanged = error { clientIDs = [] }
+                    else if FleetUIState.shared.noCurrentData { clientIDs = [] }
+                    reconcileClientItems()
+                    if mode != .quotaLeft, TrayMode.current == mode {
+                        FleetUIState.shared.error = "采集失败，保留上次成功结果"
+                        controller.updateTitle("用量待刷新", stale: true)
+                    }
                 }
                 do {try await Task.sleep(for:.seconds(10))} catch {return}
             }

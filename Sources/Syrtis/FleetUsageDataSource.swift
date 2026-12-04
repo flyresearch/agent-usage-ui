@@ -52,9 +52,21 @@ actor FleetUsageDataSource: UsageDataSource {
             }
             throw error
         }
-        last=result
-        await MainActor.run {FleetUIState.shared.accept(result)}
+        let unchanged = Self.samePresentation(last, result)
+        last = result
+        await MainActor.run { FleetUIState.shared.accept(result, unchanged: unchanged) }
         return result
+    }
+    static func samePresentation(_ previous: CollectionResult?, _ current: CollectionResult) -> Bool {
+        switch (previous, current) {
+        case (.local(let old), .local(let new)):
+            return old == new
+        case (.fleet(let old), .fleet(let new)):
+            // The report timestamp advances even when the host snapshots and states are identical.
+            return old.configuration_fingerprint == new.configuration_fingerprint && old.hosts == new.hosts
+        default:
+            return false
+        }
     }
     private func rows(_ result:CollectionResult,year:String?) throws -> [UsageRow] {
         let rows:[UsageRow]
@@ -65,6 +77,12 @@ actor FleetUsageDataSource: UsageDataSource {
         return rows.filter {year==nil || $0.day?.hasPrefix(year!+"-")==true}
     }
     private func int(_ n:UInt64) throws -> Int64 {guard let n=Int64(exactly:n) else {throw FleetSourceError.outOfRange};return n}
+    private func breakdown(_ tokens: Tokens) throws -> TokenBreakdown {
+        _ = try int(tokens.total)
+        return try TokenBreakdown(input: int(tokens.input), output: int(tokens.output),
+                                  cacheRead: int(tokens.cache_read), cacheWrite: int(tokens.cache_write),
+                                  reasoning: int(tokens.reasoning))
+    }
     private func tokens(_ t:Tokens) throws -> [String:Int64] {
         _=try int(t.total)
         return try ["input":int(t.input),"output":int(t.output),"cacheRead":int(t.cache_read),"cacheWrite":int(t.cache_write),"reasoning":int(t.reasoning)]
@@ -73,32 +91,64 @@ actor FleetUsageDataSource: UsageDataSource {
     func graph(year:String?,priority:TaskPriority) async throws -> UsagePayload {try projectGraph(await result(),year:year)}
     func refreshGraph(year:String?,priority:TaskPriority) async throws -> UsagePayload {try projectGraph(await result(force:true),year:year)}
     func projectGraph(_ result:CollectionResult,year:String?) throws -> UsagePayload {
-        let all=try rows(result,year:nil);let selected=try rows(result,year:year)
+        let all = try rows(result, year: nil)
+        let selected = year.map { y in all.filter { $0.day?.hasPrefix(y + "-") == true } } ?? all
         _=try messageCount(selected)
         let dated=selected.filter{$0.day != nil};let groups=Dictionary(grouping:dated,by:{$0.day!})
         let maximum=try groups.values.map {try UsageSnapshot.total($0).total}.max() ?? 0
-        var contributions=[[String:Any]]()
+        var costByYear = [String: Decimal]()
+        var datedCost = Decimal.zero
+        var maxDayCost = Decimal.zero
+        var contributions = [Contribution]()
         for day in groups.keys.sorted() {
-            let rs=groups[day]!;let sum=try UsageSnapshot.total(rs);let total=try int(sum.total)
-            // Hour/role rows share a daily client/model identity. Reaggregate
-            // before projecting into the original daily UI, which expects one entry.
-            let clientGroups=Dictionary(grouping:rs) { $0.agent+"|"+$0.model+"|"+($0.provider ?? "unknown") }
-            let clients=try clientGroups.keys.sorted().map { key -> [String:Any] in
-                let rows=clientGroups[key]!, first=rows[0]
-                return ["client":first.agent,"modelId":first.model,"providerId":first.provider ?? "unknown","tokens":try tokens(UsageSnapshot.total(rows)),"cost":try cost(rows),"messages":try messageCount(rows)]
+            let dayRows = groups[day]!
+            let sum = try UsageSnapshot.total(dayRows)
+            let total = try int(sum.total)
+            let clientGroups = Dictionary(grouping: dayRows) {
+                $0.agent + "|" + $0.model + "|" + ($0.provider ?? "unknown")
             }
-            contributions.append(["date":day,"totals":["tokens":total,"cost":try cost(rs),"messages":try messageCount(rs)],"intensity":total>0 ? min(4,max(1,Int(ceil(Double(total)/Double(max(1,maximum))*4)))):0,"tokenBreakdown":try tokens(sum),"clients":clients])
+            var dayCost = Decimal.zero
+            let clients = try clientGroups.keys.sorted().map { key -> ContributionClient in
+                let rows = clientGroups[key]!
+                let first = rows[0]
+                let amount = try pricing?.summary(rows).usd ?? .zero
+                dayCost += amount
+                return try ContributionClient(
+                    client: first.agent, modelId: first.model, providerId: first.provider ?? "unknown",
+                    tokens: breakdown(UsageSnapshot.total(rows)), cost: NSDecimalNumber(decimal: amount).doubleValue,
+                    messages: messageCount(rows))
+            }
+            datedCost += dayCost
+            maxDayCost = max(maxDayCost, dayCost)
+            costByYear[String(day.prefix(4)), default: .zero] += dayCost
+            let intensity = total > 0 ? min(4, max(1, Int(ceil(Double(total) / Double(max(1, maximum)) * 4)))) : 0
+            contributions.append(try Contribution(
+                date: day,
+                totals: .init(tokens: total, cost: NSDecimalNumber(decimal: dayCost).doubleValue, messages: messageCount(dayRows)),
+                intensity: intensity, tokenBreakdown: breakdown(sum), clients: clients, turnsByClient: nil))
         }
-        let today=MenuPeriod.day(Date());let dates=groups.keys.sorted();let start=dates.first ?? today;let end=dates.last ?? today
-        var years=[[String:Any]]()
-        for y in Set(all.compactMap{$0.day.map{String($0.prefix(4))}}).sorted() {
-            let rs=all.filter{$0.day?.hasPrefix(y+"-")==true};let ds=rs.compactMap(\.day).sorted()
-            years.append(["year":y,"totalTokens":try int(UsageSnapshot.total(rs).total),"totalCost":try cost(rs),"range":["start":ds.first!,"end":ds.last!]])
+        let dates = contributions.map(\.date)
+        let today = MenuPeriod.day(Date())
+        let range = DateRange(start: dates.first ?? today, end: dates.last ?? today)
+        let datedByYear = Dictionary(grouping: all.filter { $0.day != nil }) { String($0.day!.prefix(4)) }
+        let years = try datedByYear.keys.sorted().map { y -> YearMeta in
+            let rows = datedByYear[y]!
+            let days = rows.compactMap(\.day)
+            let amount = try costByYear[y].map { NSDecimalNumber(decimal: $0).doubleValue } ?? cost(rows)
+            return try YearMeta(year: y, totalTokens: int(UsageSnapshot.total(rows).total), totalCost: amount,
+                                range: DateRange(start: days.min()!, end: days.max()!))
         }
-        let total=try int(UsageSnapshot.total(selected).total)
-        let dailyCosts=try groups.values.map {try cost($0)}
-        let datedCost=try cost(dated)
-        return try decode(["meta":["generatedAt":ISO8601DateFormatter().string(from:Date()),"version":"fleet-v1","dateRange":["start":start,"end":end]],"summary":["totalTokens":total,"totalCost":try cost(selected),"totalDays":dates.count,"activeDays":dates.count,"averagePerDay":dates.isEmpty ? 0:datedCost/Double(dates.count),"maxCostInSingleDay":dailyCosts.max() ?? 0,"clients":Set(selected.map(\.agent)).sorted(),"models":Set(selected.map(\.model)).sorted()],"years":years,"contributions":contributions],as:UsagePayload.self)
+        let unallocatedCost = try pricing?.summary(selected.filter { $0.day == nil }).usd ?? .zero
+        let summary = try UsagePayload.Summary(
+            totalTokens: int(UsageSnapshot.total(selected).total),
+            totalCost: NSDecimalNumber(decimal: datedCost + unallocatedCost).doubleValue,
+            totalDays: dates.count, activeDays: dates.count,
+            averagePerDay: dates.isEmpty ? 0 : NSDecimalNumber(decimal: datedCost).doubleValue / Double(dates.count),
+            maxCostInSingleDay: NSDecimalNumber(decimal: maxDayCost).doubleValue,
+            clients: Set(selected.map(\.agent)).sorted(), models: Set(selected.map(\.model)).sorted())
+        return UsagePayload(meta: .init(generatedAt: ISO8601DateFormatter().string(from: Date()),
+                                        version: "fleet-v1", dateRange: range),
+                            summary: summary, years: years, contributions: contributions)
     }
     func modelReport(year:String?,priority:TaskPriority) async throws -> ModelReport {
         let result=try await result()
@@ -215,7 +265,20 @@ actor FleetUsageDataSource: UsageDataSource {
         }
     }
     func usageTrace(windowSecs:Int64) async throws -> [TraceBucket] {
-        let config=try settings(), scope=selectedHost()
+        try await usageTrace(windowSecs: windowSecs, config: settings()) { try await self.result() }
+    }
+
+    func traySample(includeTrace: Bool) async throws -> (CollectionResult, [TraceBucket]?) {
+        guard includeTrace else { return (try await result(), nil) }
+        let config = try settings()
+        let reading = try await result()
+        let trace = try? await usageTrace(windowSecs: 600, config: config) { reading }
+        return (reading, trace)
+    }
+
+    private func usageTrace(windowSecs: Int64, config: CollectorSettings,
+                            load: () async throws -> CollectionResult) async throws -> [TraceBucket] {
+        let scope = selectedHost()
         await MainActor.run {FleetUIState.shared.liveEnabled = config.liveMetrics == true}
         guard config.liveMetrics == true else {
             await MainActor.run {FleetUIState.shared.activity=nil}
@@ -224,8 +287,8 @@ actor FleetUsageDataSource: UsageDataSource {
         let report:LiveActivityReport
         let buckets:[TraceBucket]
         do {
-            report=try projectActivity(await result(),windowSecs:Int(windowSecs))
-            guard try settings().liveMetrics == true,selectedHost()==scope else {throw FleetSourceError.unavailable}
+            report=try projectActivity(await load(),windowSecs:Int(windowSecs))
+            guard try settings() == config, selectedHost()==scope else {throw FleetSourceError.unavailable}
             buckets=try report.clients.map {row in
                 guard let messages=Int(exactly:row.messages.known) else {throw FleetSourceError.outOfRange}
                 return TraceBucket(client:row.agent,agent:"已知调用",model:"all-models",tokens:try int(row.tokens),messages:messages,

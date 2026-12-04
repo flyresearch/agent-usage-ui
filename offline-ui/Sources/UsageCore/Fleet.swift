@@ -1,6 +1,6 @@
 import Foundation
 
-public struct FleetHost: Codable, Identifiable, Sendable {
+public struct FleetHost: Equatable, Codable, Identifiable, Sendable {
     public let host_id: String
     public let state: String
     public let included: Bool

@@ -88,6 +88,22 @@ public struct ContributionClient: Codable, Sendable {
     public let tokens: TokenBreakdown
     public let cost: Double
     public let messages: Int
+
+    public init(
+        client: String,
+        modelId: String,
+        providerId: String,
+        tokens: TokenBreakdown,
+        cost: Double,
+        messages: Int
+    ) {
+        self.client = client
+        self.modelId = modelId
+        self.providerId = providerId
+        self.tokens = tokens
+        self.cost = cost
+        self.messages = messages
+    }
 }
 
 public struct Contribution: Codable, Sendable {
@@ -116,6 +132,12 @@ public struct Contribution: Codable, Sendable {
         public let tokens: Int64
         public let cost: Double
         public let messages: Int
+
+        public init(tokens: Int64, cost: Double, messages: Int) {
+            self.tokens = tokens
+            self.cost = cost
+            self.messages = messages
+        }
     }
 
     public let date: String
@@ -129,6 +151,22 @@ public struct Contribution: Codable, Sendable {
     /// Absent on a payload from an engine that predates the field, and absent
     /// for a day with no recorded turns — both decode as an empty map.
     public let turnsByClient: [String: Int64]?
+
+    public init(
+        date: String,
+        totals: Totals,
+        intensity: Int,
+        tokenBreakdown: TokenBreakdown,
+        clients: [ContributionClient],
+        turnsByClient: [String: Int64]?
+    ) {
+        self.date = date
+        self.totals = totals
+        self.intensity = intensity
+        self.tokenBreakdown = tokenBreakdown
+        self.clients = clients
+        self.turnsByClient = turnsByClient
+    }
 
     /// Turns for `clients`, summed. Empty selection yields nil rather than 0 so
     /// a caller can tell "no clients selected" from "selected clients had none",
@@ -151,6 +189,11 @@ public struct DateRange: Codable, Sendable {
     }
     public let start: String
     public let end: String
+
+    public init(start: String, end: String) {
+        self.start = start
+        self.end = end
+    }
 }
 
 public struct YearMeta: Codable, Sendable {
@@ -168,6 +211,13 @@ public struct YearMeta: Codable, Sendable {
     public let totalTokens: Int64
     public let totalCost: Double
     public let range: DateRange
+
+    public init(year: String, totalTokens: Int64, totalCost: Double, range: DateRange) {
+        self.year = year
+        self.totalTokens = totalTokens
+        self.totalCost = totalCost
+        self.range = range
+    }
 }
 
 public struct UsagePayload: Codable, Sendable {
@@ -194,6 +244,12 @@ public struct UsagePayload: Codable, Sendable {
         public let generatedAt: String
         public let version: String
         public let dateRange: DateRange
+
+        public init(generatedAt: String, version: String, dateRange: DateRange) {
+            self.generatedAt = generatedAt
+            self.version = version
+            self.dateRange = dateRange
+        }
     }
 
     public struct Summary: Codable, Sendable {
@@ -219,12 +275,39 @@ public struct UsagePayload: Codable, Sendable {
         public let maxCostInSingleDay: Double
         public let clients: [String]
         public let models: [String]
+
+        public init(
+            totalTokens: Int64,
+            totalCost: Double,
+            totalDays: Int,
+            activeDays: Int,
+            averagePerDay: Double,
+            maxCostInSingleDay: Double,
+            clients: [String],
+            models: [String]
+        ) {
+            self.totalTokens = totalTokens
+            self.totalCost = totalCost
+            self.totalDays = totalDays
+            self.activeDays = activeDays
+            self.averagePerDay = averagePerDay
+            self.maxCostInSingleDay = maxCostInSingleDay
+            self.clients = clients
+            self.models = models
+        }
     }
 
     public let meta: Meta
     public let summary: Summary
     public let years: [YearMeta]
     public let contributions: [Contribution]
+
+    public init(meta: Meta, summary: Summary, years: [YearMeta], contributions: [Contribution]) {
+        self.meta = meta
+        self.summary = summary
+        self.years = years
+        self.contributions = contributions
+    }
 }
 
 /// Today/total token+cost figures for the menu-bar title, with the user's

@@ -1,12 +1,12 @@
 import Foundation
 
-public struct ActivityBucket: Codable, Sendable {
+public struct ActivityBucket: Equatable, Codable, Sendable {
     public let timestamp: Int64
     public let agent: String
     public let tokens: UInt64
     public let messages: MessageCount
 }
-public struct RecentActivity: Codable, Sendable {
+public struct RecentActivity: Equatable, Codable, Sendable {
     public let as_of: Int64
     public let window_seconds: UInt64
     public let coverage_complete: Bool

@@ -40,7 +40,7 @@ public struct UsageRow: Codable, Identifiable, Sendable, Equatable {
     public let provider: String?
     public var id: String { [source_id,agent,model,day ?? "unallocated",hour.map(String.init) ?? "unallocated-hour",execution_role ?? "unknown-role",time_basis,usage_kind ?? "",backend ?? "",provider ?? ""].joined(separator: "|") }
 }
-public struct SourceStatus: Codable, Identifiable, Sendable {
+public struct SourceStatus: Equatable, Codable, Identifiable, Sendable {
     public let source_id: String
     public let status: String
     public let files: UInt64
@@ -48,7 +48,7 @@ public struct SourceStatus: Codable, Identifiable, Sendable {
     public let coverage: [String: UInt64]
     public var id: String { source_id }
 }
-public struct UsageSnapshot: Codable, Sendable {
+public struct UsageSnapshot: Equatable, Codable, Sendable {
     public let recent_activity: RecentActivity?
     public let schema_version: Int
     public let host_id: String
