@@ -377,8 +377,16 @@
       "output": "1.2",
       "reasoning": "1.2",
       "source": "https://api-docs.deepseek.com/quick_start/pricing/"
+    },
+    "qwen4-35b-a3b": {
+      "cache_read": "0.003",
+      "cache_write": "0.075",
+      "input": "0.06",
+      "output": "0.36",
+      "reasoning": "0.36",
+      "source": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b"
     }
   },
   "schema_version": 1,
-  "version": "2026-11-24.standard-v8"
+  "version": "2026-12-07.standard-v9"
 }

@@ -3,7 +3,7 @@
 The UI adapts the original Syrtis cost fields from normalized collector rows.
 The collector never contacts a pricing endpoint. The bundled catalog is
 `offline-ui/Sources/UsageCore/Resources/prices-v1.json`; each exact model entry
-carries its official source URL. Version `2026-11-24.standard-v8` contains 47
+carries its official source URL. Version `2026-12-07.standard-v9` contains 48
 reviewed model rates, in USD per million tokens.
 
 This is current-directory repricing of known tokens, not historical actual
@@ -17,6 +17,7 @@ silently mapped to their replacements. Unknown model labels stay unpriced.
 Rates were verified against official model pages and the following price pages:
 
 - The `deepseek-v4.1-flash` model label uses DeepSeek-V4.1-Flash official peak rates as a model-level reference, not a WorkBuddy reseller quote; the official endpoint is named `deepseek-flash`.
+- Qwen4-35B-A3B uses the Singapore international list price, with five-minute explicit cache writes and reasoning at the output rate. [Alibaba Cloud Model Studio](https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b)
 - GPT-6.2 Astra, Sol and Astra for Law use Standard short-context rates and the 30-minute cache-write rate. OpenAI lists the Law configuration at promotional rates through at least 2026-12-31.
 - [OpenAI pricing](https://developers.openai.com/api/docs/pricing), with individual model-page URLs retained in the catalog.
 - [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing).

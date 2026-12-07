@@ -75,10 +75,11 @@ func decodeFleet(_ value:[String:Any]) throws ->FleetSnapshot {try FleetSnapshot
         }
         check("bundled_catalog_current_model_rates") {
             let catalog=try PriceCatalog.bundled()
-            try require(catalog.version=="2026-11-24.standard-v8")
+            try require(catalog.version=="2026-12-07.standard-v9")
             try require(catalog.rates["claude-fable-5-2"]?.input=="8" && catalog.rates["claude-fable-5-2"]?.cache_write=="10")
             try require(catalog.rates["gpt-6.1-terra"]?.input=="1" && catalog.rates["gpt-6.1-terra"]?.cache_read=="0.05")
             for (model, input, read, write, output) in [
+                ("qwen4-35b-a3b", "0.06", "0.003", "0.075", "0.36"),
                 ("gpt-6.2-astra", "8", "0.4", "10", "40"),
                 ("gpt-6.2-astra-law", "8", "0.4", "10", "40"),
                 ("gpt-6.2-sol", "2", "0.1", "2.5", "10")
