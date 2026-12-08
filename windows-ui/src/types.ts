@@ -67,6 +67,8 @@ export interface ModelEntry {
   messages: MessageCount;
   estimated_usd: number | null;
   priced: boolean;
+  reference_model: string | null;
+  missing_rate: "model" | "cache_write" | null;
   share_pct: number;
 }
 

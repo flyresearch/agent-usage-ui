@@ -25,6 +25,8 @@ struct RawCatalog {
     currency: String,
     basis: String,
     rates: BTreeMap<String, RawRate>,
+    #[serde(default)]
+    references: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone)]
@@ -40,6 +42,7 @@ pub struct ParsedRate {
 pub struct PriceCatalog {
     pub version: String,
     pub rates: BTreeMap<String, ParsedRate>,
+    pub references: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -118,7 +121,13 @@ impl PriceCatalog {
             };
             rates.insert(model, parsed);
         }
+        for (model, target) in &raw.references {
+            if !is_valid_label(model) || rates.contains_key(model) || !rates.contains_key(target) {
+                return Err("invalid_price_catalog".to_string());
+            }
+        }
         Ok(Self {
+            references: raw.references,
             version: raw.version,
             rates,
         })
@@ -127,7 +136,10 @@ impl PriceCatalog {
     /// Returns scaled USD in units of 10^-15 USD, or None if unpriced.
     pub fn estimate_row_scaled(&self, row: &UsageRow) -> Result<Option<u128>, String> {
         let total = row.tokens.total()?;
-        let Some(rate) = self.rates.get(&row.model) else {
+        let Some(rate) = self
+            .rates
+            .get(self.references.get(&row.model).unwrap_or(&row.model))
+        else {
             return Ok(if total == 0 { Some(0) } else { None });
         };
 

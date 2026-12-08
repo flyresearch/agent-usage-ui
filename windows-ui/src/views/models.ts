@@ -14,6 +14,10 @@ export function renderModels(proj: DashboardProjection, locale: Locale): string 
         m.estimated_usd !== null
           ? `${fmtUsd(m.estimated_usd)}${m.priced ? "" : "*"}`
           : t(locale, "unpriced");
+      const notes = [];
+      if (m.reference_model) notes.push(t(locale, "priceReference") + " " + m.reference_model);
+      if (m.missing_rate === "model") notes.push(t(locale, "missingModel") + " " + m.model);
+      if (m.missing_rate === "cache_write") notes.push(t(locale, "missingCacheWrite"));
       return `<section class="card model-card">
         <div class="rank-top">
           <span class="rank-name"><span class="dot" style="background:${color}"></span><strong>${esc(m.model)}</strong></span>
@@ -21,7 +25,7 @@ export function renderModels(proj: DashboardProjection, locale: Locale): string 
         </div>
         <div class="progress-track"><div class="progress-fill" style="width:${Math.min(m.share_pct, 100)}%;background:${color}"></div></div>
         <div class="model-meta">
-          <span>${esc(t(locale, "colCost"))}: <strong>${esc(costText)}</strong></span>
+          <span>${esc(t(locale, "colCost"))}: <strong>${esc(costText)}</strong> ${esc(notes.join(" · "))}</span>
           <span>${esc(t(locale, "colMsgs"))}: <strong>${fmtInt(m.messages.known)}</strong></span>
         </div>
         <div class="bucket-mini">

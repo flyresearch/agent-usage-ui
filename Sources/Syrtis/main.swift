@@ -1,4 +1,5 @@
 import AppKit
+import UsageCore
 import TokenBarCore
 
 // Entry point. `--smoke` keeps the Phase 1 CLI bridge check available for CI,
@@ -11,6 +12,21 @@ if AgentUsageProduct.enabled {
         FileHandle.standardError.write(Data("claude_privacy_policy_unavailable\n".utf8))
         exit(1)
     }
+}
+
+// Read one synthetic row for installed-catalog verification, before GUI startup.
+if CommandLine.arguments.dropFirst() == ["--price-check"] {
+    do {
+        let row = try JSONDecoder().decode(UsageRow.self, from: FileHandle.standardInput.readDataToEndOfFile())
+        let catalog = try PriceCatalog.bundled()
+        let result: [String: Any] = [
+            "version": catalog.version,
+            "reference": catalog.references?[row.model] as Any? ?? NSNull(),
+            "usd": try catalog.estimate(row).map(NSDecimalNumber.init(decimal:)) as Any? ?? NSNull()
+        ]
+        try FileHandle.standardOutput.write(contentsOf: JSONSerialization.data(withJSONObject: result))
+        exit(0)
+    } catch { exit(1) }
 }
 
 if CommandLine.arguments.contains("--agent-usage-runtime-check") {

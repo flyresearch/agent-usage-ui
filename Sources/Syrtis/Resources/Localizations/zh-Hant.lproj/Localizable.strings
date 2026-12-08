@@ -718,3 +718,9 @@
 "Agent Usage 基于 Syrtis v2.9.0 的 MIT 许可 UI 进行修改，接入独立 collector/fleet。上游作者与第三方版权声明随应用保留。" = "Agent Usage 以 Syrtis v2.9.0 的 MIT 授權 UI 為基礎，加入獨立 collector/fleet。上游作者與第三方版權聲明隨應用程式保留。";
 
 "查看范围不影响已启用的多机后台采集。" = "檢視範圍不影響已啟用的多機背景採集。";
+
+"No catalog entry for %@" = "未收錄模型 %@";
+
+"Missing cache-write rate" = "缺少快取寫入費率";
+
+"Reference: %@" = "參考 %@";

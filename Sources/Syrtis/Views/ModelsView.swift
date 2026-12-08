@@ -1,5 +1,6 @@
 import SwiftUI
 import TokenBarCore
+import UsageCore
 
 /// "Models by cost" lens, port of ModelsView.tsx (itself adapted from
 /// tokscale's TUI models view). One row per model sorted by cost:
@@ -22,6 +23,20 @@ struct ModelsView: View {
         let entry: ModelReportEntry
         /// Cursor location in the rows container's coordinate space.
         let point: CGPoint
+    }
+
+    private static let catalog = try? PriceCatalog.bundled()
+
+    private func pricingNote(_ entry: ModelReportEntry) -> String? {
+        guard FleetMode.enabled, entry.total > 0, let catalog = Self.catalog else { return nil }
+        guard let rate = catalog.rate(for: entry.model) else {
+            return "No catalog entry for %@".localized(entry.model)
+        }
+        let reference = catalog.references?[entry.model].map { "Reference: %@".localized($0) }
+        let missingRate = entry.cacheWrite > 0 && rate.cache_write == nil
+            ? "Missing cache-write rate".localized : nil
+        let notes = [reference, missingRate].compactMap { $0 }
+        return notes.isEmpty ? nil : notes.joined(separator: " · ")
     }
 
     private static let rowsSpace = "models-rows"
@@ -153,6 +168,9 @@ struct ModelsView: View {
                         .foregroundStyle(Color(hex: "#22c55e"))
                 }
                 .font(.caption2.monospacedDigit())
+                if let note = pricingNote(entry) {
+                    Text(note).font(.caption2).foregroundStyle(.secondary)
+                }
             }
         }
         // Whole-row hit area and a hand-drawn tooltip, matching

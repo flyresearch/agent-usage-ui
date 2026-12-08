@@ -16,6 +16,22 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow, WindowEvent};
 
+/// Verify the installed price catalog using a row on stdin, without starting the GUI.
+pub fn check_price() -> Result<(), String> {
+    let row: model::UsageRow =
+        serde_json::from_reader(std::io::stdin()).map_err(|e| e.to_string())?;
+    let catalog = PriceCatalog::bundled()?;
+    let usd = catalog
+        .estimate_row_scaled(&row)?
+        .map(pricing::scaled_to_usd);
+    let result = serde_json::json!({
+        "version": catalog.version,
+        "reference": catalog.references.get(&row.model),
+        "usd": usd
+    });
+    serde_json::to_writer(std::io::stdout(), &result).map_err(|e| e.to_string())
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct AppStatePayload {
     pub settings: AppSettings,

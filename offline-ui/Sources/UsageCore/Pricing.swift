@@ -26,10 +26,19 @@ public struct PriceCatalog:Decodable,Sendable {
     public let version:String
     public let currency:String
     public let basis:String
+    public let references: [String: String]?
+    public func rate(for model: String) -> Rate? {
+        rates[references?[model] ?? model]
+    }
     public let rates:[String:Rate]
     public static func decode(_ data:Data) throws -> Self {
         let c=try JSONDecoder().decode(Self.self,from:data)
         guard c.schema_version==1,c.currency=="USD",label(c.version),c.basis=="current-list-short-context-5m-cache-peak",!c.rates.isEmpty else {throw UsageError.invalidSnapshot}
+        for (model, target) in c.references ?? [:] {
+            guard label(model), c.rates[model] == nil, c.rates[target] != nil else {
+                throw UsageError.invalidSnapshot
+            }
+        }
         for (key,rate) in c.rates {
             guard label(key),URL(string:rate.source)?.scheme=="https" else {throw UsageError.invalidSnapshot}
             for text in rate.values.compactMap({$0}) {
@@ -39,12 +48,22 @@ public struct PriceCatalog:Decodable,Sendable {
         return c
     }
     public static func bundled() throws -> Self {
-        guard let url=Bundle.module.url(forResource:"prices-v1",withExtension:"json",subdirectory:"Resources") else {throw UsageError.invalidSnapshot}
+        let resources: Bundle
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            let names = ["Syrtis_UsageCore", "AgentUsageOffline_UsageCore"]
+            guard let packaged = names.lazy.compactMap({ name in
+                Bundle.main.url(forResource: name, withExtension: "bundle").flatMap(Bundle.init(url:))
+            }).first else { throw UsageError.invalidSnapshot }
+            resources = packaged
+        } else {
+            resources = Bundle.module
+        }
+        guard let url=resources.url(forResource:"prices-v1",withExtension:"json",subdirectory:"Resources") else {throw UsageError.invalidSnapshot}
         return try decode(Data(contentsOf:url))
     }
     public func estimate(_ row:UsageRow) throws -> Decimal? {
         let total=try row.tokens.total
-        guard let rate=rates[row.model] else {return total==0 ? Decimal.zero:nil}
+        guard let rate=rate(for: row.model) else {return total==0 ? Decimal.zero:nil}
         let counts=[row.tokens.input,row.tokens.cache_read,row.tokens.cache_write,row.tokens.output,row.tokens.reasoning]
         var result=Decimal.zero
         for (count,text) in zip(counts,rate.values) where count>0 {

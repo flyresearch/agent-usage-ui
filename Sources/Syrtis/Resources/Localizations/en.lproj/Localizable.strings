@@ -266,3 +266,9 @@
 "Agent Usage 基于 Syrtis v2.9.0 的 MIT 许可 UI 进行修改，接入独立 collector/fleet。上游作者与第三方版权声明随应用保留。" = "Agent Usage extends the MIT-licensed Syrtis v2.9.0 UI with an independent collector and fleet scope. Upstream and third-party notices are included.";
 
 "查看范围不影响已启用的多机后台采集。" = "The selected view does not stop enabled background fleet collection.";
+
+"No catalog entry for %@" = "No catalog entry for %@";
+
+"Missing cache-write rate" = "Missing cache-write rate";
+
+"Reference: %@" = "Reference: %@";

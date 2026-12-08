@@ -81,6 +81,8 @@ pub struct ModelEntry {
     pub messages: MessageCount,
     pub estimated_usd: Option<f64>,
     pub priced: bool,
+    pub reference_model: Option<String>,
+    pub missing_rate: Option<&'static str>,
     pub share_pct: f64,
 }
 
@@ -502,7 +504,20 @@ pub fn project(
     for (model, acc) in model_map {
         let tt = acc.tokens.total()?;
         let usd = acc.usd();
+        let reference_model = catalog.references.get(&model).cloned();
+        let missing_rate = if acc.all_priced {
+            None
+        } else if catalog
+            .rates
+            .contains_key(reference_model.as_ref().unwrap_or(&model))
+        {
+            Some("cache_write")
+        } else {
+            Some("model")
+        };
         models.push(ModelEntry {
+            reference_model,
+            missing_rate,
             model,
             tokens: acc.tokens,
             total_tokens: tt,

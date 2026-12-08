@@ -371,12 +371,12 @@
       "source": "https://developers.openai.com/api/docs/pricing"
     },
     "qwen3.8-27b-uncensored": {
-      "cache_read": "0.006",
-      "cache_write": "0.3",
-      "input": "0.3",
-      "output": "1.2",
-      "reasoning": "1.2",
-      "source": "https://api-docs.deepseek.com/quick_start/pricing/"
+      "cache_read": "0.1",
+      "cache_write": "0.5",
+      "input": "0.5",
+      "output": "3",
+      "reasoning": "3",
+      "source": "https://tokenflow.dev/capabilities"
     },
     "qwen4-35b-a3b": {
       "cache_read": "0.003",
@@ -387,6 +387,11 @@
       "source": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b"
     }
   },
+  "references": {
+    "claude-opus-4-6-thinking": "claude-opus-4-6",
+    "claude-opus-5-5-medium": "claude-opus-5-5",
+    "gemini-4-hydrogen-tiered-high": "gemini-4-hydrogen"
+  },
   "schema_version": 1,
-  "version": "2026-12-07.standard-v9"
+  "version": "2026-12-08.standard-v10"
 }

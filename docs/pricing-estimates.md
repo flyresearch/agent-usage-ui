@@ -3,8 +3,8 @@
 The UI adapts the original Syrtis cost fields from normalized collector rows.
 The collector never contacts a pricing endpoint. The bundled catalog is
 `offline-ui/Sources/UsageCore/Resources/prices-v1.json`; each exact model entry
-carries its official source URL. Version `2026-12-07.standard-v9` contains 48
-reviewed model rates, in USD per million tokens.
+carries its official source URL. Version `2026-12-08.standard-v10` contains 48
+reviewed model rates and three exact reference labels, in USD per million tokens.
 
 This is current-directory repricing of known tokens, not historical actual
 spend, a subscription bill or provider-specific reseller pricing. The baseline
@@ -21,11 +21,8 @@ Rates were verified against official model pages and the following price pages:
 - GPT-6.2 Astra, Sol and Astra for Law use Standard short-context rates and the 30-minute cache-write rate. OpenAI lists the Law configuration at promotional rates through at least 2026-12-31.
 - [OpenAI pricing](https://developers.openai.com/api/docs/pricing), with individual model-page URLs retained in the catalog.
 - [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing).
-- [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/). The
-  self-hosted `qwen3.8-27b-uncensored` has no list price and is deliberately
-  priced at `deepseek-flash` rates as an owner-chosen reference. Because it is
-  served through Claude Code and reports cache writes, its `cache_write` uses
-  the `deepseek-flash` input (cache-miss) rate.
+- The self-hosted `qwen3.8-27b-uncensored` uses the [TokenFlow capability rate](https://tokenflow.dev/capabilities) already used by the deployed macOS catalogs.
+- The catalog's `references` map lists exact model IDs and their base rates. Antigravity's `gemini-4-hydrogen-tiered-high` uses Gemini 4 Hydrogen as a reference estimate. The two pre-existing Opus effort labels also reference their respective base models. Each target must have a direct rate.
 - [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing), paid tier.
   Gemini 3.6/3.8 Flash use the list price valid through 2026-12-31 and Gemini 4
   Argon and Carbon the list price valid through 2026-11-30; both double
@@ -67,3 +64,9 @@ printing machine IDs, usage amounts or source paths. Keep private reports and
 host deployment evidence outside Git.
 
 The catalog also includes the official short-context standard text rates for Claude Opus 4.6 and Sonnet 4.6, GPT-6.1 Terra, Gemini 2.5 Flash/Pro, Gemini 3 Flash Preview, Gemini 3.1 Flash-Lite and Gemini 3.1 Pro Preview. Gemini 2.5 Flash/Pro are scheduled to route to other models on 2026-12-01; recheck prices then. Aggregates cannot distinguish longer prompts or multimedia pricing. Internal or ambiguous model labels remain unpriced unless their model identity and pricing basis are established.
+
+### Installed catalog verification
+
+Build macOS and Windows from the same `prices-v1.json`. After installing each executable, run
+`python3 scripts/check-installed-pricing.py EXECUTABLE offline-ui/Sources/UsageCore/Resources/prices-v1.json`
+against the release checkout. The check uses the application’s bundled catalog and a synthetic row to verify the version, USD estimate, exact reference label, missing cache-write rate and unknown suffix.
