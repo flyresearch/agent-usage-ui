@@ -140,7 +140,8 @@ enum FleetProjectionCheck {
             try await checkDesktop(graph:graph,quota:quota,fleet:fleet)
             try await FleetPresentationCheck.run(snapshot:snapshot,priced:priced,fleet:fleet)
             try await NativeClaudeBridge.check()
-            print("{\"passed\":61,\"failed\":[]}");return 0
+            try FleetFailureTracker.check()
+            print("{\"passed\":62,\"failed\":[]}");return 0
         } catch {print("{\"passed\":0,\"failed\":[\"fleet_projection\"]}");return 1}
     }
 }

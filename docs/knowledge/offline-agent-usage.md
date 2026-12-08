@@ -4,8 +4,8 @@ id: offline-agent-usage
 kind: canonical
 scope: repository
 read_when: changing the isolated local collector UI
-last_verified: 2026-11-07
-sources: ["Sources/Syrtis/NativeClaudeBridge.swift", "Sources/Syrtis/AgentUsageMode.swift", "Sources/Syrtis/AgentUsagePreferencesMigration.swift", "crates/tb_core_ffi/src/runtime_identity.rs", "crates/tb_core_ffi/src/native_history_import.rs", "offline-ui/Package.swift", "offline-ui/Sources/UsageCore/Snapshot.swift", "offline-ui/Sources/UsageCore/Fleet.swift", "offline-ui/Sources/UsageCore/Collector.swift", "offline-ui/Sources/AgentUsage/App.swift", "offline-ui/Sources/AgentUsage/DashboardView.swift", "offline-ui/scripts/bundle.sh", "Makefile", "offline-ui/Sources/UsageCore/CoverageDiagnostics.swift", "offline-ui/Sources/UsageCore/ConfigurationEditor.swift", "Sources/Syrtis/FleetCoverageView.swift", "Sources/Syrtis/FleetConnectionSettings.swift", "Sources/Syrtis/FleetLiveViews.swift", "offline-ui/Sources/UsageCore/CodexQuota.swift", "offline-ui/Sources/UsageCore/AgyQuota.swift", "crates/tb_core_ffi/src/agent_antigravity_direct.rs", "Sources/Syrtis/FleetUsageDataSource.swift", "offline-ui/Sources/UsageCore/RecentActivity.swift", "offline-ui/Sources/UsageCore/ClaudeQuota.swift", "scripts/claude-statusline-bridge.py", "scripts/test_claude_statusline_bridge.py", "offline-ui/Sources/UsageCore/NativeQuotaHistory.swift", "offline-ui/Tests/UsageCoreTests/QuotaHistoryChecks.swift", "Sources/Syrtis/FleetQuotaPolicy.swift", "Sources/Syrtis/FleetQuotaDisplaySettings.swift", "Sources/Syrtis/QuotaSelectionPolicy.swift", "Sources/Syrtis/TrayIcons.swift", "Sources/Syrtis/UpdaterService.swift", "Sources/Syrtis/ClientTray.swift", "Sources/Syrtis/FleetRuntime.swift", "Sources/Syrtis/FleetPresentation.swift", "Sources/Syrtis/FleetPresentationCheck.swift", "Sources/Syrtis/Views/StatsView.swift", "offline-ui/Sources/UsageCore/QuotaHistoryPresentation.swift", "offline-ui/Tests/UsageCoreTests/QuotaPresentationChecks.swift"]
+last_verified: 2026-12-08
+sources: ["Sources/Syrtis/NativeClaudeBridge.swift", "Sources/Syrtis/AgentUsageMode.swift", "Sources/Syrtis/AgentUsagePreferencesMigration.swift", "crates/tb_core_ffi/src/runtime_identity.rs", "crates/tb_core_ffi/src/native_history_import.rs", "offline-ui/Package.swift", "offline-ui/Sources/UsageCore/Snapshot.swift", "offline-ui/Sources/UsageCore/Fleet.swift", "offline-ui/Sources/UsageCore/Collector.swift", "offline-ui/Sources/AgentUsage/App.swift", "offline-ui/Sources/AgentUsage/DashboardView.swift", "offline-ui/scripts/bundle.sh", "Makefile", "offline-ui/Sources/UsageCore/CoverageDiagnostics.swift", "offline-ui/Sources/UsageCore/ConfigurationEditor.swift", "Sources/Syrtis/FleetCoverageView.swift", "Sources/Syrtis/FleetConnectionSettings.swift", "Sources/Syrtis/FleetLiveViews.swift", "offline-ui/Sources/UsageCore/CodexQuota.swift", "offline-ui/Sources/UsageCore/AgyQuota.swift", "crates/tb_core_ffi/src/agent_antigravity_direct.rs", "Sources/Syrtis/FleetUsageDataSource.swift", "offline-ui/Sources/UsageCore/RecentActivity.swift", "offline-ui/Sources/UsageCore/ClaudeQuota.swift", "scripts/claude-statusline-bridge.py", "scripts/test_claude_statusline_bridge.py", "offline-ui/Sources/UsageCore/NativeQuotaHistory.swift", "offline-ui/Tests/UsageCoreTests/QuotaHistoryChecks.swift", "Sources/Syrtis/FleetQuotaPolicy.swift", "Sources/Syrtis/FleetQuotaDisplaySettings.swift", "Sources/Syrtis/QuotaSelectionPolicy.swift", "Sources/Syrtis/TrayIcons.swift", "Sources/Syrtis/UpdaterService.swift", "Sources/Syrtis/ClientTray.swift", "Sources/Syrtis/FleetRuntime.swift", "Sources/Syrtis/FleetPresentation.swift", "Sources/Syrtis/FleetPresentationCheck.swift", "Sources/Syrtis/Views/StatsView.swift", "offline-ui/Sources/UsageCore/QuotaHistoryPresentation.swift", "offline-ui/Tests/UsageCoreTests/QuotaPresentationChecks.swift", "Sources/Syrtis/FleetFailureAlert.swift"]
 ---
 
 # Agent Usage: Syrtis with fleet scope
@@ -1099,3 +1099,20 @@ Documentation checks passed. GUI mouse/keyboard acceptance remains deferred.
 ## Preserving automatic model-name policies
 
 The collector's optional `model_name_policy` is preserved by the fleet configuration editor when loading and preparing a local collector configuration. Its source-scoped prefixes remain an explicit opt-in; the editor does not silently expand or infer them. Removing or renaming an authorized source makes validation fail until the policy is reconciled, preventing a save that silently drops or redirects the authorization. Remote source configurations remain remote-owned and are identified by the collector as before. The bundled collector must understand the policy before a single-host candidate containing it can be collected. Integration checks exercise local and fleet round trips against the actual collector; UI interaction and live fleet qualification are separate evidence.
+
+## Persistent source-failure alerts
+
+A fleet host whose failure is attributed to one source (`failed_source_id`) and
+repeats with the same source and error on a later collection attempt raises a
+macOS notification and prefixes the menu-bar title with `⚠︎`. Retrying cannot fix
+such a failure, and the overall stale grey cannot single it out because
+routinely offline hosts keep the fleet incomplete. Unreachable hosts carry no
+failed source and never alert; they remain host-health states. A failure that
+clears on retry never alerts. The alert stays active while the host is merely
+unreachable afterwards and is replaced by a recovery notification, under the same
+per-host identifier, once the host is fresh again. Tracking is in memory; after a
+restart a still-failing host alerts again after one retry. Notification
+permission is requested at the first alert; unbundled check runs never touch the
+notification center. `FleetFailureTracker.check` covers arming, repeated polls of
+one attempt, alerting, retention while unreachable, recovery, unreachable hosts,
+and failures that clear or change on retry; the projection check total is 62.

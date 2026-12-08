@@ -37,6 +37,7 @@ import TokenBarCore
         switch result {case .fleet(let f):fleet=f;local=nil;case .local(let s):local=s;fleet=nil}
         revision=UUID()
         error=nil
+        FleetFailureAlert.shared.observe(result)
     }
 }
 
@@ -79,6 +80,8 @@ import TokenBarCore
         guard signature != clientPreferenceSignature else {return}
         clientPreferenceSignature=signature;reconcileClientItems()
     }
+    /// Persistent source failures must stay visible even when the popover is closed.
+    private func alertMark() -> String {FleetFailureAlert.shared.hasActive ? "⚠︎ ":""}
     func start() {
         UserDefaults.standard.register(defaults:[TrayAnimator.styleKey:"agent-usage"])
         let controller=StatusItemController();self.controller=controller
@@ -110,7 +113,7 @@ import TokenBarCore
             while !Task.isCancelled {
                 if TrayMode.current == .quotaLeft {
                     let remaining=animator.quotaRemaining
-                    controller.updateTitle(remaining.map{String(format:"%.0f%%",$0)} ?? "额度 —",stale:remaining == nil)
+                    controller.updateTitle(alertMark()+(remaining.map{String(format:"%.0f%%",$0)} ?? "额度 —"),stale:remaining == nil)
                     do {try await Task.sleep(for:.seconds(10))} catch {return}
                     continue
                 }
@@ -124,10 +127,10 @@ import TokenBarCore
                         } else {display.title="速率 —"}
                     }
                     guard TrayMode.current==mode else {continue}
-                    controller.updateTitle(display.title,stale:display.stale)
+                    controller.updateTitle(alertMark()+display.title,stale:display.stale)
                 } catch {
                     FleetUIState.shared.error="采集失败，保留上次成功结果"
-                    controller.updateTitle("用量待刷新",stale:true)
+                    controller.updateTitle(alertMark()+"用量待刷新",stale:true)
                 }
                 do {try await Task.sleep(for:.seconds(10))} catch {return}
             }
