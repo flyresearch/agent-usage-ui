@@ -102,7 +102,7 @@ struct FleetConnectionSettings: View {
                     Text("macOS / Linux").tag("posix")
                     Text("Windows PowerShell").tag("powershell")
                 }
-                Text("机器名称须与远程配置中的 host_id 一致；检测时自动核对配置指纹，无需手填。")
+                Text("机器名称须与远程配置中的 host_id 一致；检测时自动核对。各机器的采集配置由该机自行维护，修改后无需同步本机设置。")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 pathField("本机采集器", path: binding.executable, directory: false)

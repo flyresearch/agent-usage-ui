@@ -135,7 +135,7 @@ public enum ConfigurationEditor {
             draft.timeout = try integer(o, "timeout_seconds", default: 120)
             draft.staleAfter = try integer(o, "stale_after_seconds", default: 900)
             for h in hosts {
-                guard Set(h.keys).isSubset(of: ["host_id", "configuration_fingerprint", "transport"]), let name = h["host_id"] as? String,
+                guard Set(h.keys).isSubset(of: ["host_id", "transport"]), let name = h["host_id"] as? String,
                       let t = h["transport"] as? [String: Any], Set(t.keys).isSubset(of: ["kind", "destination", "executable", "config", "cache", "shell"]),
                       let kind = t["kind"] as? String, ["local", "ssh"].contains(kind),
                       let exe = t["executable"] as? String, let config = t["config"] as? String else { throw ConfigurationEditError.invalid }
@@ -229,11 +229,12 @@ public enum ConfigurationEditor {
         try f.write(contentsOf: data); try f.synchronize()
     }
     private static func json(_ value: Any) throws -> Data { try JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys]) }
-    private static func identity(_ data: Data, host: String) throws -> String {
+    /// Confirms the collector is reachable and reports the expected host_id.
+    /// The fingerprint is not pinned: each host owns its collector config.
+    private static func identity(_ data: Data, host: String) throws {
         let o = try object(data, keys: ["schema_version", "kind", "host_id", "configuration_fingerprint"])
         guard try integer(o, "schema_version") == 1, o["kind"] as? String == "configuration_identity", o["host_id"] as? String == host,
               let f = o["configuration_fingerprint"] as? String, fingerprint(f) else { throw ConfigurationEditError.validationFailed }
-        return f
     }
     public static func remoteIdentityArguments(_ host: HostDraft) -> [String] {
         func quote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: host.shell == "powershell" ? "''" : "'\"'\"'") + "'" }
@@ -261,10 +262,9 @@ public enum ConfigurationEditor {
             var settings = draft.settings
             settings.executable = host.executable
             var config = host.configuration
-            let hash: String
             if host.remote {
                 settings.executable = "/usr/bin/ssh"
-                hash = try identity(LocalCollector.execute(settings, arguments: remoteIdentityArguments(host), timeout: 30), host: host.name)
+                try identity(LocalCollector.execute(settings, arguments: remoteIdentityArguments(host), timeout: 30), host: host.name)
             } else {
                 let hostRoot = directory.appendingPathComponent("host-\(index)", isDirectory: true)
                 try fm.createDirectory(at: hostRoot, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -275,7 +275,7 @@ public enum ConfigurationEditor {
                 if let prefixes = host.modelNamePrefixes { local["model_name_policy"] = ["mode": "pattern", "sources": prefixes] }
                 try write(json(local), to: URL(fileURLWithPath: config))
                 sealed[config] = try read(URL(fileURLWithPath: config))
-                hash = try identity(LocalCollector.execute(settings, arguments: ["config-id", "--config", config], timeout: 15), host: host.name)
+                try identity(LocalCollector.execute(settings, arguments: ["config-id", "--config", config], timeout: 15), host: host.name)
                 onlyLocalPath = config
             }
             var transport: [String: Any] = ["kind": host.remote ? "ssh" : "local", "executable": host.executable, "config": config]
@@ -286,7 +286,7 @@ public enum ConfigurationEditor {
                     transport["cache"] = host.cache
                 }
             } else { transport["cache"] = URL(fileURLWithPath: config).deletingLastPathComponent().appendingPathComponent("cache.json").path }
-            hosts.append(["host_id": host.name, "configuration_fingerprint": hash, "transport": transport])
+            hosts.append(["host_id": host.name, "transport": transport])
         }
         var prepared = draft.settings
         if prepared.fleetMode == true {

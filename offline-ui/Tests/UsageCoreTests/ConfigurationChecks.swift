@@ -96,7 +96,7 @@ func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
         let local: [String: Any] = ["schema_version": 1, "host_id": "fixture", "sources": [["id": "main", "adapter": "codex-jsonl", "paths": [root.path]]]]
         try JSONSerialization.data(withJSONObject: local).write(to: source)
         let transport: [String: Any] = ["kind": "local", "executable": "/bin/echo", "config": source.path]
-        var object: [String: Any] = ["schema_version": 1, "hosts": [["host_id": "fixture", "configuration_fingerprint": String(repeating: "a", count: 64), "transport": transport]]]
+        var object: [String: Any] = ["schema_version": 1, "hosts": [["host_id": "fixture", "transport": transport]]]
         let settings = CollectorSettings(executable: "/bin/echo", configuration: file.path, stateDirectory: root.appendingPathComponent("state").path, fleetMode: true)
         for invalid in ["120" as Any, true, 1.5] {
             object["timeout_seconds"] = invalid
