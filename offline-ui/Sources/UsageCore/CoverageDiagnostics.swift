@@ -87,6 +87,7 @@ public struct CoverageReport: Sendable {
         "unknown_model_records": ("模型未明确的记录", true),
         "unsupported_fields": ("尚未支持的用量字段", true),
         "counter_resets": ("累计计数回退", true),
+        "failed_call_records": ("失败或中断、未记录用量的调用", true),
         "unallocated_tokens": ("未分摊日期的 Token", true),
         "usage_records": ("观测用量记录（去重前）", false),
         "response_usage_records": ("响应用量记录", false),
@@ -97,6 +98,7 @@ public struct CoverageReport: Sendable {
         "auxiliary_usage_records": ("辅助调用记录", false),
         "residual_usage_records": ("主调用未覆盖残差", false),
         "context_estimate_records": ("上下文估算记录", false),
-        "streaming_regressions": ("已识别的乱序流式更新", false)
+        "streaming_regressions": ("已识别的乱序流式更新", false),
+        "counter_restarts": ("已确认的累计计数重启", false)
     ]
 }
