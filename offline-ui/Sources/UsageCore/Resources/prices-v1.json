@@ -163,11 +163,11 @@
       "source": "https://ai.google.dev/gemini-api/docs/pricing"
     },
     "gemini-4-argon": {
-      "cache_read": "0.1",
+      "cache_read": "0.2",
       "cache_write": null,
-      "input": "2",
-      "output": "10",
-      "reasoning": "10",
+      "input": "4",
+      "output": "20",
+      "reasoning": "20",
       "source": "https://ai.google.dev/gemini-api/docs/pricing"
     },
     "gemini-4-argon-trial": {
@@ -179,11 +179,11 @@
       "source": "https://ai.google.dev/gemini-api/docs/pricing"
     },
     "gemini-4-carbon": {
-      "cache_read": "0.1",
+      "cache_read": "0.2",
       "cache_write": null,
-      "input": "2",
-      "output": "10",
-      "reasoning": "10",
+      "input": "4",
+      "output": "20",
+      "reasoning": "20",
       "source": "https://ai.google.dev/gemini-api/docs/pricing"
     },
     "gemini-4-hydrogen": {
@@ -370,6 +370,22 @@
       "reasoning": "10",
       "source": "https://developers.openai.com/api/docs/pricing"
     },
+    "gpt-6.3-astra": {
+      "cache_read": "0.4",
+      "cache_write": "10",
+      "input": "8",
+      "output": "40",
+      "reasoning": "40",
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    "qwen3.8-27b": {
+      "cache_read": "0.1",
+      "cache_write": "0.625",
+      "input": "0.5",
+      "output": "3",
+      "reasoning": "3",
+      "source": "https://www.alibabacloud.com/help/en/model-studio/qwen3-8-27b"
+    },
     "qwen3.8-27b-uncensored": {
       "cache_read": "0.1",
       "cache_write": "0.5",
@@ -390,8 +406,10 @@
   "references": {
     "claude-opus-4-6-thinking": "claude-opus-4-6",
     "claude-opus-5-5-medium": "claude-opus-5-5",
-    "gemini-4-hydrogen-tiered-high": "gemini-4-hydrogen"
+    "gemini-4-hydrogen-tiered-high": "gemini-4-hydrogen",
+    "qwen3.8-27b-direct": "qwen3.8-27b",
+    "qwen4-35b-a3b-direct": "qwen4-35b-a3b"
   },
   "schema_version": 1,
-  "version": "2026-12-08.standard-v10"
+  "version": "2026-12-13.standard-v11"
 }

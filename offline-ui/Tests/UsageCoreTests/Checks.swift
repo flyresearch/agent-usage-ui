@@ -75,10 +75,11 @@ func decodeFleet(_ value:[String:Any]) throws ->FleetSnapshot {try FleetSnapshot
         }
         check("bundled_catalog_current_model_rates") {
             let catalog=try PriceCatalog.bundled()
-            try require(catalog.version=="2026-12-08.standard-v10")
+            try require(catalog.version=="2026-12-13.standard-v11")
             try require(catalog.rates["claude-fable-5-2"]?.input=="8" && catalog.rates["claude-fable-5-2"]?.cache_write=="10")
             try require(catalog.rates["gpt-6.1-terra"]?.input=="1" && catalog.rates["gpt-6.1-terra"]?.cache_read=="0.05")
             for (model, input, read, write, output) in [
+                ("qwen3.8-27b", "0.5", "0.1", "0.625", "3"),
                 ("qwen4-35b-a3b", "0.06", "0.003", "0.075", "0.36"),
                 ("gpt-6.2-astra", "8", "0.4", "10", "40"),
                 ("gpt-6.2-astra-law", "8", "0.4", "10", "40"),
@@ -91,7 +92,7 @@ func decodeFleet(_ value:[String:Any]) throws ->FleetSnapshot {try FleetSnapshot
             try require(catalog.rates["claude-opus-4-6"]?.cache_write=="6.25")
             try require(catalog.rates["gemini-3.1-pro-preview"]?.output=="12")
             for (model, input, read, output) in [
-                ("gemini-4-carbon", "2", "0.1", "10"),
+                ("gemini-4-carbon", "4", "0.2", "20"),
                 ("gemini-4-hydrogen", "1.5", "0.075", "7.5"),
                 ("gemini-4-neon", "3", "0.15", "15")
             ] {
@@ -105,6 +106,19 @@ func decodeFleet(_ value:[String:Any]) throws ->FleetSnapshot {try FleetSnapshot
             try require(catalog.estimate(decode(value).rows[0]) != nil)
             rows[0]["model"]="gemini-3.8-flash-n";value["rows"]=rows
             try require(catalog.estimate(decode(value).rows[0]) == nil)
+        }
+        check("qwen_direct_reference_prices") {
+            let catalog = try PriceCatalog.bundled()
+            for (base, expected) in [("qwen4-35b-a3b", "0.858"), ("qwen3.8-27b", "7.225")] {
+                let alias = base + "-direct"
+                try require(catalog.references?[alias] == base)
+                let row: [String: Any] = ["agent": "codex", "source_id": "sample", "model": alias,
+                    "time_basis": "event_timestamp", "tokens": ["input": 1000000, "cache_read": 1000000,
+                    "cache_write": 1000000, "output": 1000000, "reasoning": 1000000]]
+                let usage = try JSONDecoder().decode(UsageRow.self, from: JSONSerialization.data(withJSONObject: row))
+                try require(catalog.estimate(usage) == Decimal(string: expected))
+                try require(catalog.rate(for: alias + "-unknown") == nil)
+            }
         }
         check("hydrogen_reference_price") {
             let catalog = try PriceCatalog.bundled()

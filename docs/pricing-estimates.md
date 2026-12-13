@@ -3,8 +3,8 @@
 The UI adapts the original Syrtis cost fields from normalized collector rows.
 The collector never contacts a pricing endpoint. The bundled catalog is
 `offline-ui/Sources/UsageCore/Resources/prices-v1.json`; each exact model entry
-carries its official source URL. Version `2026-12-08.standard-v10` contains 48
-reviewed model rates and three exact reference labels, in USD per million tokens.
+carries its official source URL. Version `2026-12-13.standard-v11` contains 50
+reviewed model rates and five exact reference labels, in USD per million tokens.
 
 This is current-directory repricing of known tokens, not historical actual
 spend, a subscription bill or provider-specific reseller pricing. The baseline
@@ -17,22 +17,22 @@ silently mapped to their replacements. Unknown model labels stay unpriced.
 Rates were verified against official model pages and the following price pages:
 
 - The `deepseek-v4.1-flash` model label uses DeepSeek-V4.1-Flash official peak rates as a model-level reference, not a WorkBuddy reseller quote; the official endpoint is named `deepseek-flash`.
+- The exact labels `qwen3.8-27b-direct` and `qwen4-35b-a3b-direct` reference their respective base models. Other suffixes require separate review. [Qwen3.8-27B](https://www.alibabacloud.com/help/en/model-studio/qwen3-8-27b) uses Singapore international rates, including $0.625 for explicit cache creation and $0.10 for ordinary cache hits per million tokens. The snapshot cannot separate implicit from explicit cache hits.
 - Qwen4-35B-A3B uses the Singapore international list price, with five-minute explicit cache writes and reasoning at the output rate. [Alibaba Cloud Model Studio](https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b)
-- GPT-6.2 Astra, Sol and Astra for Law use Standard short-context rates and the 30-minute cache-write rate. OpenAI lists the Law configuration at promotional rates through at least 2026-12-31.
+- GPT-6.3 Astra, GPT-6.2 Astra, Sol and Astra for Law use Standard short-context rates and the 30-minute cache-write rate. OpenAI lists the Law configuration at promotional rates through at least 2026-12-31.
 - [OpenAI pricing](https://developers.openai.com/api/docs/pricing), with individual model-page URLs retained in the catalog.
 - [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing).
 - The self-hosted `qwen3.8-27b-uncensored` uses the [TokenFlow capability rate](https://tokenflow.dev/capabilities) already used by the deployed macOS catalogs.
 - The catalog's `references` map lists exact model IDs and their base rates. Antigravity's `gemini-4-hydrogen-tiered-high` uses Gemini 4 Hydrogen as a reference estimate. The two pre-existing Opus effort labels also reference their respective base models. Each target must have a direct rate.
 - [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing), paid tier.
   Gemini 3.6/3.8 Flash use the list price valid through 2026-12-31 and Gemini 4
-  Argon and Carbon the list price valid through 2026-11-30; both double
-  afterwards, so the catalog must be revised then. Gemini has no separate
+  Argon and Carbon use the December 2026 standard rates. Gemini has no separate
   cache-write price, so `cache_write` is null. `gemini-4-hydrogen` ($1.50 input,
   $0.075 cache read, $7.50 output/reasoning per 1M tokens) and `gemini-4-neon`
   ($3.00 input, $0.15 cache read, $15.00 output/reasoning per 1M tokens) use the
   global standard paid-tier list rates. The agy label `gemini-4-argon-trial` is not listed
-  separately and is deliberately priced at `gemini-4-argon` list rates; it is an
-  estimate, not an agy subscription charge. `gemini-3.8-flash-n` has no official
+  separately. Its estimate retains the earlier Argon rates ($2 input, $0.10
+  cache read and $10 output per million tokens) pending review on 2026-12-15. `gemini-3.8-flash-n` has no official
   price and stays unpriced. `gpt-5.4-codex` is not on the OpenAI price page and
   stays unpriced.
 
