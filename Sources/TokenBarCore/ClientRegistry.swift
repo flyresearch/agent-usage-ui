@@ -14,6 +14,7 @@ public struct ClientStyle: Sendable {
 public enum ClientRegistry {
     static let entries: [String: (displayName: String, color: String)] = [
         "claude": ("Claude Code", "#d97706"),
+        "workbuddy": ("WorkBuddy", "#0d9488"),
         "openclaw": ("OpenClaw", "#dc2626"),
         "gemini": ("Gemini CLI", "#60a5fa"),
         // The `opencode` client also carries the OpenCode Go subscription quota
@@ -79,6 +80,9 @@ public enum ClientRegistry {
         "senpi": ("Senpi", "#2f6f63"),
         // Upstream #e11d48 is gjc's; fuchsia sits near the logo's pink-violet.
         "omp": ("Oh My Pi", "#d946ef"),
+        // Vendor-local engine client (no upstream color). DeepSeek's #4d6bfe
+        // sits 6.3 ΔE76 from antigravity-cli; navy keeps every client >= 22.
+        "dsh": ("DeepSeek Harness", "#001259"),
     ]
 
     /// Every registered client id, sorted. Demo fixtures use this canonical
@@ -86,7 +90,7 @@ public enum ClientRegistry {
     public static var allIds: [String] { entries.keys.sorted() }
 
     public static func style(_ id: String) -> ClientStyle {
-        if let entry = entries[id] {
+        if let entry = entries[id == "agy" ? "antigravity-cli" : id] {
             return ClientStyle(id: id, displayName: entry.displayName, color: entry.color)
         }
         // Fallback: title-case the id, neutral grey disc.

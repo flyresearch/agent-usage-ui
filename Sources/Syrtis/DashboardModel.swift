@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UsageCore
 import TokenBarCore
 
 /// The set of analysis lenses, echoing tokscale's TUI tabs. The client tab
@@ -30,8 +31,9 @@ enum AppView: String, CaseIterable {
     /// tampered raw string (e.g. a manually edited UserDefaults value)
     /// can't hide Overview or Models, since Overview must always remain the
     /// guaranteed fallback target (see `effective`).
-    static func visible(hiddenRaw: String) -> [AppView] {
+    static func visible(hiddenRaw: String, fleet: Bool = FleetMode.enabled) -> [AppView] {
         let hidden = ClientRegistry.parseIdSet(hiddenRaw)
+        if fleet {return allCases.filter { !toggleable.contains($0) || !hidden.contains($0.rawValue) }}
         return allCases.filter { !toggleable.contains($0) || !hidden.contains($0.rawValue) }
     }
 
@@ -43,7 +45,7 @@ enum AppView: String, CaseIterable {
     /// defensive shape as `lensContent`'s inline `singleClient` check for a
     /// just-hidden client tab. Guarded to `toggleable` lenses for the same
     /// tamper-resistance reason as `visible`.
-    static func effective(_ view: AppView, hiddenRaw: String) -> AppView {
+    static func effective(_ view: AppView, hiddenRaw: String, fleet: Bool = FleetMode.enabled) -> AppView {
         guard toggleable.contains(view) else { return view }
         return ClientRegistry.parseIdSet(hiddenRaw).contains(view.rawValue) ? .overview : view
     }
@@ -563,6 +565,10 @@ private struct DashboardSnapshot {
     /// nothing, or a deferred model reads as "no usage" during startup.
     private(set) var modelLoading = false
     private(set) var agents: AgentsReport?
+    private(set) var hourlyLoading = false
+    private(set) var agentsLoading = false
+    private(set) var fleetScopeVersion = 0
+    @ObservationIgnored private var agentsRequest = UUID()
     private(set) var agentUsage: AgentUsagePayload?
     /// True once the first `pollAgentUsage()` attempt has finished, whether it
     /// succeeded or not. Lets a view show a terminal state instead of waiting on
@@ -878,6 +884,36 @@ private struct DashboardSnapshot {
     /// without finishing any sooner overall. The dashboard only needs the graph
     /// to render, so model-dependent lenses request it afterwards through
     /// `ensureModelData(for:)`, keyed on the committed payload generation.
+    func resetFleetAnalysis() {
+        if FleetMode.enabled {FleetUIState.shared.activity=nil}
+        Self.invalidateScanDerivedCaches()
+        invalidateHourly(); hourlyLoading = false
+        agents = nil; agentsClients = nil; agentsRequest = UUID(); agentsLoading = false
+        fleetScopeVersion &+= 1
+    }
+    func repriceFleet() async {
+        guard FleetMode.enabled else {return}
+        let state=FleetUIState.shared
+        guard let result = state.fleet.map(CollectionResult.fleet) ?? state.local.map(CollectionResult.local) else {return}
+        let year=self.year
+        let identity=state.priceIdentity
+        resetFleetAnalysis()
+        invalidateModel()
+        _ = try? await gatedGraph(kind:.manual) {
+            try await FleetUsageDataSource.shared.projectGraph(result,year:year)
+        } commit: { payload in
+            guard self.year==year,state.priceIdentity==identity else {return .rejected}
+            return self.apply(payload:payload,expectedYear:year)
+        }
+    }
+
+    func reloadFleetScope() async {
+        guard FleetMode.enabled else {return}
+        resetFleetAnalysis()
+        payload=nil;stats=nil;modelReport=nil;phase = .loading
+        await reload(force:false,kind:.manual)
+    }
+
     func load() async {
         do {
             let year = self.year
@@ -1096,9 +1132,10 @@ private struct DashboardSnapshot {
         }
         if agents != nil {
             let captured = agentsClients
+            let scope = fleetScopeVersion
             let report = try? await source.agentsReport(
                 year: year, clients: captured.map(Array.init), priority: .userInitiated)
-            if self.year == year, self.agentsClients == captured { agents = report }
+            if self.year == year, self.agentsClients == captured, fleetScopeVersion == scope { agents = report }
         }
     }
 
@@ -1330,9 +1367,10 @@ private struct DashboardSnapshot {
             }
             if agents != nil {
                 let captured = agentsClients
+                let scope = fleetScopeVersion
                 let report = try? await source.agentsReport(
                     year: year, clients: captured.map(Array.init), priority: .utility)
-                if self.year == year, self.agentsClients == captured { agents = report }
+                if self.year == year, self.agentsClients == captured, fleetScopeVersion == scope { agents = report }
             }
         }
     }
@@ -2181,6 +2219,20 @@ private struct DashboardSnapshot {
     /// now, which then serves as fresh for the whole 30s window.
     @ObservationIgnored private static var windowScanToken = 0
 
+    /// Engine window scans running right now. The header spinner reads it:
+    /// stage 2 is never awaited by the poll that starts it, so without this the
+    /// spinner stopped and the window card and its history filled in seconds
+    /// later with nothing on screen saying work was still going.
+    private(set) var windowScansInFlight = 0
+
+    private func scanWindow(accountKey: String?, from: Int64, until: Int64) async throws
+        -> WindowUsage
+    {
+        windowScansInFlight += 1
+        defer { windowScansInFlight -= 1 }
+        return try await source.windowUsage(accountKey: accountKey, from: from, until: until)
+    }
+
     /// Stage 2. One scan for the open agent tab, which every card for that
     /// client then filters from in memory.
     func refreshWindowUsage() async {
@@ -2245,7 +2297,7 @@ private struct DashboardSnapshot {
                 // are independent, and a rate-limited or unreadable account
                 // silently removing every other account's estimate is a worse
                 // answer than the estimates it could still give.
-                guard let usage = try? await source.windowUsage(
+                guard let usage = try? await scanWindow(
                     accountKey: accountKey, from: from, until: now)
                 else { continue }
                 guard Self.windowScanToken == scanToken else { return }
@@ -2334,7 +2386,7 @@ private struct DashboardSnapshot {
         // drawn chart for as long as the failure lasted, which is a spinner
         // that will never stop. The token check keeps an overtaken scan's
         // failure from settling a newer request, exactly as its success is.
-        guard let usage = try? await source.windowUsage(
+        guard let usage = try? await scanWindow(
             accountKey: account, from: from, until: now)
         else {
             guard Self.windowScanToken == scanToken else { return }
@@ -2556,6 +2608,8 @@ private struct DashboardSnapshot {
             hourlyYear = nil
         }
         let requestToken = beginHourlyRequest()
+        hourlyLoading = true
+        defer {if hourlyRequestToken == requestToken {hourlyLoading = false}}
         let report = try? await source.hourlyReport(
             year: year, clients: clients, priority: .userInitiated)
         guard self.year == year, hourlyRequestToken == requestToken else { return }
@@ -2812,9 +2866,11 @@ private struct DashboardSnapshot {
             guard agents == nil || agentsClients != selection else { return }
             // Nil the stale report on a slice change (see the hourly case).
             if agents != nil, agentsClients != selection { agents = nil; agentsClients = selection }
+            let request = UUID(); agentsRequest = request; agentsLoading = true
+            defer {if agentsRequest == request {agentsLoading = false}}
             let report = try? await source.agentsReport(
                 year: year, clients: clients, priority: .userInitiated)
-            guard self.year == year, !Task.isCancelled else { return }
+            guard self.year == year, agentsRequest == request, !Task.isCancelled else { return }
             agents = report
             agentsClients = selection
         default:

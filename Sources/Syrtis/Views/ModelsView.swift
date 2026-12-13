@@ -1,5 +1,6 @@
 import SwiftUI
 import TokenBarCore
+import UsageCore
 
 /// "Models by cost" lens, port of ModelsView.tsx (itself adapted from
 /// tokscale's TUI models view). One row per model sorted by cost:
@@ -14,14 +15,28 @@ struct ModelsView: View {
     /// fetch is not the same as a completed fetch that found nothing.
     var loading = false
 
-    @State private var hover: HoverState?
-    @State private var tooltipSize: CGSize = .zero
+    @SyrtisState private var hover: HoverState?
+    @SyrtisState private var tooltipSize: CGSize = .zero
     @Environment(\.popoverScrollViewport) private var popoverScrollViewport
 
     private struct HoverState {
         let entry: ModelReportEntry
         /// Cursor location in the rows container's coordinate space.
         let point: CGPoint
+    }
+
+    private let catalog = FleetMode.enabled ? PriceStore.shared?.snapshot().catalog : nil
+
+    private func pricingNote(_ entry: ModelReportEntry) -> String? {
+        guard FleetMode.enabled, entry.total > 0, let catalog else { return nil }
+        guard let rate = catalog.rate(for: entry.model) else {
+            return "No catalog entry for %@".localized(entry.model)
+        }
+        let reference = catalog.references?[entry.model].map { "Reference: %@".localized($0) }
+        let missingRate = entry.cacheWrite > 0 && rate.cache_write == nil
+            ? "Missing cache-write rate".localized : nil
+        let notes = [reference, missingRate].compactMap { $0 }
+        return notes.isEmpty ? nil : notes.joined(separator: " · ")
     }
 
     private static let rowsSpace = "models-rows"
@@ -42,7 +57,7 @@ struct ModelsView: View {
         let totalTokens = rows.reduce(Int64(0)) { $0.saturatingAdding($1.total) }
 
         DashCard(
-            "Models by cost",
+            FleetMode.enabled ? "模型 · 目录价估算" : "Models by cost",
             trailing: {
                 VStack(alignment: .trailing, spacing: 1) {
                     // Whole sentence per key, so a translation can add a
@@ -153,6 +168,9 @@ struct ModelsView: View {
                         .foregroundStyle(Color(hex: "#22c55e"))
                 }
                 .font(.caption2.monospacedDigit())
+                if let note = pricingNote(entry) {
+                    Text(note).font(.caption2).foregroundStyle(.secondary)
+                }
             }
         }
         // Whole-row hit area and a hand-drawn tooltip, matching

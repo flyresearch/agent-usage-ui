@@ -1,0 +1,36 @@
+name: Public price audit
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '27 3 * * *'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check converters
+        run: python3 scripts/test_pricing_audit.py
+      - name: Capture public sources and report differences
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          failed=0
+          python3 scripts/pricing_audit.py fetch "$work/public" > "$work/manifest.json" || failed=1
+          python3 scripts/pricing_audit.py compare "$work/public" --as-of "$(date -u +%F)" > "$work/report.json" || failed=1
+          python3 - "$work/report.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys
+          report = json.load(open(sys.argv[1]))
+          print("## Public reference prices")
+          for name, source in report["sources"].items():
+              print("-",name,source.get("counts","failed"))
+          print("\nCandidate changes", sorted(report["changes"]))
+          print("\nReview due", report["review_due"])
+          print("\nCross-source differences",len(report["field_conflicts"]))
+          PY
+          exit "$failed"

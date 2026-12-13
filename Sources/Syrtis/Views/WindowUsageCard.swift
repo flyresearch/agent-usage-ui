@@ -54,16 +54,16 @@ struct WindowUsageCard: View {
     /// so it stays inside the card: escaping it means the next card's glass
     /// chrome and content paint over the tooltip, which is what a "border in
     /// the foreground" actually is.
-    @State private var cardFrame: CGRect = .zero
+    @SyrtisState private var cardFrame: CGRect = .zero
     /// The hovered zone and its anchor, both kept so the tooltip can live at
     /// card level. Third attempt at this: the tooltip must be laid out in the
     /// same coordinate space it is clamped to, or the offset the placement
     /// helper returns is measured from one origin and applied to another.
-    @State private var hoverZone: HitZone?
-    @State private var hoverAnchorInCard: CGPoint = .zero
-    @State private var hover: Int?
-    @State private var hoverPoint: CGPoint = .zero
-    @State private var tooltipSize: CGSize = .zero
+    @SyrtisState private var hoverZone: HitZone?
+    @SyrtisState private var hoverAnchorInCard: CGPoint = .zero
+    @SyrtisState private var hover: Int?
+    @SyrtisState private var hoverPoint: CGPoint = .zero
+    @SyrtisState private var tooltipSize: CGSize = .zero
     @Environment(\.popoverScrollViewport) private var viewport
 
     /// Stage-1 placeholders and stage-2 content read the SAME constants, so
@@ -324,7 +324,7 @@ struct WindowUsageCard: View {
                     // Anchor X pins to the zone edge, Y follows the cursor, and
                     // both are translated into the card's space here — the one
                     // place that knows both frames. Read the local `zone`, not
-                    // the @State we just wrote: within one closure run that
+                    // the @SyrtisState we just wrote: within one closure run that
                     // still holds the previous value, and the anchor would lag
                     // a zone behind the cursor.
                     let anchorX: CGFloat = zone.map {
@@ -363,7 +363,11 @@ struct WindowUsageCard: View {
             }
         }
 
+        let usage = state.usageHalf
         for (i, bar) in geo.bars.enumerated() {
+            // Past the scan: no bar and no baseline tick, because the tick says
+            // "nothing was spent" and nothing has been read here yet.
+            if let usage, usage.isPending(geo.hits[i]) { continue }
             let x = bar.x * w
             let bw = max(bar.width * w - 1, 0.5)
             if bar.isEmpty {
@@ -450,6 +454,10 @@ struct WindowUsageCard: View {
                     return insideStart && $0.timestamp <= zone.hiMs
                 },
                 subtitle: hoverSubtitle,
+                // The scan bound comes from the live state, so "reading" clears
+                // when the scan lands under a still cursor; the zone itself is
+                // the one captured on hover until the cursor moves.
+                pending: state.usageHalf?.isPending(zone) ?? false,
                 measuredSize: $tooltipSize)
                 .offset(placement(anchor: hoverAnchorInCard, container: cardFrame))
                 .allowsHitTesting(false)
@@ -563,6 +571,8 @@ private struct WindowHoverTooltip: View {
     let metric: QuotaMetric
     let messages: [WindowMessage]
     let subtitle: String
+    /// The interval reaches past the last scan: its usage is unknown, not zero.
+    let pending: Bool
     @Binding var measuredSize: CGSize
 
     // Saturating, like every production fold over these counters: the tooltip
@@ -611,40 +621,12 @@ private struct WindowHoverTooltip: View {
                     .foregroundStyle(delta == 0 ? AnyShapeStyle(.tertiary)
                                                 : AnyShapeStyle(.primary))
             }
-            HStack {
-                // Paired with the amount beside it, so the same rule applies in
-                // both directions: an interval of cost-only usage has a real
-                // price and no token count, and "0 tokens · $4.10" reads as a
-                // measurement rather than an absence.
-                Text("%@ tokens".localized(Format.tokens(
-                    tokens: total, cost: messages.reduce(0) { $0 + $1.cost })))
-                Spacer()
-                // `money`: an all-unpriced interval sums to exactly zero,
-                // which `usdOrBelowCent` renders "$0.00" — it only covers the
-                // sub-cent half. Per-interval this is the likelier case of the
-                // two, not the rarer one.
-                Text(Format.money(
-                    tokens: total, cost: messages.reduce(0) { $0 + $1.cost }))
-            }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            ForEach(kinds, id: \.label) { kind in
-                HStack(spacing: 4) {
-                    RoundedRectangle(cornerRadius: 1.5)
-                        .fill(Color(hex: kind.color))
-                        .frame(width: 6, height: 6)
-                    Text(kind.label.localized)
-                    Spacer()
-                    Text("\(Format.compactTokens(kind.value)) · "
-                         + "\(Int((Double(kind.value) / Double(max(1, total)) * 100).rounded()))%")
-                        .foregroundStyle(.secondary)
-                }
-                .font(.caption2)
-            }
-            if kinds.isEmpty {
-                Text("No usage in this interval".localized)
+            if pending {
+                Text("Reading local usage…".localized)
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
+            } else {
+                usageRows
             }
         }
         // Same chrome as the usage chart's tooltip, down to the radius and the
@@ -657,6 +639,44 @@ private struct WindowHoverTooltip: View {
         // GeometryReader reports one frame late, which is exactly the frame
         // the placement is computed in.
         .onGeometryChange(for: CGSize.self) { $0.size } action: { measuredSize = $0 }
+    }
+
+    @ViewBuilder private var usageRows: some View {
+        HStack {
+            // Paired with the amount beside it, so the same rule applies in
+            // both directions: an interval of cost-only usage has a real
+            // price and no token count, and "0 tokens · $4.10" reads as a
+            // measurement rather than an absence.
+            Text("%@ tokens".localized(Format.tokens(
+                tokens: total, cost: messages.reduce(0) { $0 + $1.cost })))
+            Spacer()
+            // `money`: an all-unpriced interval sums to exactly zero,
+            // which `usdOrBelowCent` renders "$0.00" — it only covers the
+            // sub-cent half. Per-interval this is the likelier case of the
+            // two, not the rarer one.
+            Text(Format.money(
+                tokens: total, cost: messages.reduce(0) { $0 + $1.cost }))
+        }
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        ForEach(kinds, id: \.label) { kind in
+            HStack(spacing: 4) {
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(Color(hex: kind.color))
+                    .frame(width: 6, height: 6)
+                Text(kind.label.localized)
+                Spacer()
+                Text("\(Format.compactTokens(kind.value)) · "
+                     + "\(Int((Double(kind.value) / Double(max(1, total)) * 100).rounded()))%")
+                    .foregroundStyle(.secondary)
+            }
+            .font(.caption2)
+        }
+        if kinds.isEmpty {
+            Text("No usage in this interval".localized)
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
     }
 }
 
@@ -675,9 +695,9 @@ private struct QuotaChartStage: View {
     let draw: (GraphicsContext, ChartGeometry) -> Void
 
     @Environment(\.inGlassPanel) private var inGlassPanel
-    @State private var from: ChartGeometry?
-    @State private var drawnWindow: String?
-    @State private var spanProgress: Double = 1
+    @SyrtisState private var from: ChartGeometry?
+    @SyrtisState private var drawnWindow: String?
+    @SyrtisState private var spanProgress: Double = 1
 
     var body: some View {
         MorphingQuotaCanvas(

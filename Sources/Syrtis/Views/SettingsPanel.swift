@@ -65,21 +65,25 @@ struct SettingsPanel: View {
     @AppStorage(MenuBarTextColor.customColorKey) private var textColorHex = MenuBarTextColor.defaultHex
     @AppStorage(MenuBarTextColor.warningColorKey) private var warningTextColorHex = QuotaColorLevel.warning.defaultHex
     @AppStorage(MenuBarTextColor.criticalColorKey) private var criticalTextColorHex = QuotaColorLevel.critical.defaultHex
-    @State private var editingTextColor: QuotaColorLevel?
+    @SyrtisState private var editingTextColor: QuotaColorLevel?
     @AppStorage(TrayAnimator.animateKey) private var animateTray = true
     @AppStorage(TrayAnimator.styleKey) private var animationStyle = "cat"
     @AppStorage(AnimationPace.storageKey) private var animationPaceRaw = AnimationPace.default.rawValue
     @AppStorage(IconColoring.storageKey) private var iconColoringRaw = IconColoring.warningOnly.rawValue
+    @AppStorage(TrayAnimator.windowLetterKey) private var showsWindowLetter = true
     @AppStorage(TrayAnimator.quotaSourceKey) private var quotaSource = QuotaResolver.auto
     @AppStorage(ClientTray.enabledKey) private var individualEnabledRaw = ""
     @AppStorage(ClientTray.selectionsKey) private var individualSelectionsRaw = "{}"
     @AppStorage("tokenbar.updates.beta") private var betaUpdates = false
     /// Loaded once per panel appearance without blocking SwiftUI body creation.
-    @State private var autostartEnabled = false
+    @SyrtisState private var autostartEnabled = false
+    @SyrtisState private var autostartNotice: String?
+    @SyrtisState private var autostartPending = false
+    @SyrtisState private var autostartRevision = 0
     /// Set only after the service accepts a user mutation, so a slower initial
     /// read cannot overwrite committed state while a failed mutation still lets
     /// that authoritative read settle the switch.
-    @State private var autostartMutationCommitted = false
+    @SyrtisState private var autostartMutationCommitted = false
     @AppStorage("tokenbar.limits.enabled") private var limitsEnabled = true
     @AppStorage("tokenbar.views.hidden") private var hiddenViewsRaw = ""
     @AppStorage(OverviewCard.hiddenKey) private var overviewHiddenRaw = ""
@@ -104,17 +108,17 @@ struct SettingsPanel: View {
     /// Empty means the busiest visible client. Stored as the raw id so the
     /// panel and `DiscordPresence.selection()` read one value.
     @AppStorage(DiscordPresence.selectionKey) private var discordSelectionRaw = ""
-    @State private var showLanguageRestartPrompt = false
-    @State private var attributionNotice: String?
-    @State private var attributionRevision = 0
+    @SyrtisState private var showLanguageRestartPrompt = false
+    @SyrtisState private var attributionNotice: String?
+    @SyrtisState private var attributionRevision = 0
     /// Loaded once per panel appearance; mutations write through
     /// `ClaudeExtraRoots.save`/`.apply` immediately (D1: no restart).
-    @State private var claudeExtraRoots: [String] = ClaudeExtraRoots.load()
-    @State private var claudeExtraRootsResult: ExtraScanPathsResult?
+    @SyrtisState private var claudeExtraRoots: [String] = ClaudeExtraRoots.load()
+    @SyrtisState private var claudeExtraRootsResult: ExtraScanPathsResult?
     /// Filled off the main actor — see `ClaudeExtraRoots.missingRoots`. Empty
     /// until the first probe lands, so a row shows no warning rather than a
     /// wrong one while the answer is still unknown.
-    @State private var missingClaudeRoots: Set<String> = []
+    @SyrtisState private var missingClaudeRoots: Set<String> = []
     /// The stored list itself, observed rather than copied: automatic capture
     /// changes it while this panel is open, and a copy held here would be
     /// written back over that change.
@@ -137,9 +141,9 @@ struct SettingsPanel: View {
     @AppStorage(ClientRegistry.limitsHiddenKey) private var limitsHiddenRaw = ""
 
     // Drag state for client tabs reorder (scoped to this panel)
-    @State private var tabsDragId: String?
-    @State private var tabsOverId: String?
-    @State private var tabsCardFrames: [String: CGRect] = [:]
+    @SyrtisState private var tabsDragId: String?
+    @SyrtisState private var tabsOverId: String?
+    @SyrtisState private var tabsCardFrames: [String: CGRect] = [:]
 
     private static let tabsDragSpace = "client-tabs-order"
 
@@ -217,28 +221,48 @@ struct SettingsPanel: View {
                     presentSet: presentSet,
                     tabsUniverse: tabsUniverse)
             case .usageAttribution:
-                usageAttributionPage()
+                if FleetMode.enabled {Text("在线额度可在额度页查看；本地用量不推断订阅归属")} else {usageAttributionPage()}
             case .general:
-                generalPage()
+                if AgentUsageProduct.enabled {AgentUsageModeSettings()}
+                if FleetMode.enabled {fleetGeneralPage()} else {generalPage()}
             case .about:
                 aboutPage()
             }
         }
         .task {
             guard AutostartService.isAvailable else { return }
-            let enabled = await AutostartService.readEnabled()
+            let state = await AutostartService.readState()
+            let enabled = state == .enabled
             // The query takes ~0.5-0.9s. If the user flipped the switch while it
             // was in flight, `setEnabled` has already changed the service and
             // this result is stale — applying it would leave the control showing
             // the opposite of the real state until Settings is reopened.
             guard !Task.isCancelled, !autostartMutationCommitted else { return }
             autostartEnabled = enabled
+            if FleetMode.enabled {
+                if state == .requiresApproval {autostartNotice="请在系统设置的登录项中允许 Agent Usage 启动。"}
+                else if state == .unavailable {autostartNotice="系统当前无法确认登录启动状态，可尝试启用或在系统登录项中核对。"}
+            }
         }
-        .alert("Restart Syrtis?", isPresented: $showLanguageRestartPrompt) {
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in
+            guard FleetMode.enabled,!autostartPending,AutostartService.isAvailable else {return}
+            let revision=autostartRevision
+            Task { @MainActor in
+                let state=await AutostartService.readState()
+                guard !autostartPending,revision==autostartRevision else {return}
+                autostartEnabled=state == .enabled
+                switch state {
+                case .requiresApproval:autostartNotice="请在系统设置的登录项中允许 Agent Usage 启动。"
+                case .unavailable:autostartNotice="系统当前无法确认登录启动状态，可尝试启用或在系统登录项中核对。"
+                default:autostartNotice=nil
+                }
+            }
+        }
+        .alert(AgentUsageProduct.enabled ? "Restart Agent Usage?".localized:"Restart Syrtis?".localized, isPresented: $showLanguageRestartPrompt) {
             Button("Later", role: .cancel) {}
             Button("Restart Now") { AppRelauncher.relaunch() }
         } message: {
-            Text("Restart Syrtis to apply the new language.")
+            Text(AgentUsageProduct.enabled ? "Restart Agent Usage to apply the new language.".localized:"Restart Syrtis to apply the new language.".localized)
         }
         .task(id: attributionInputSignature) {
             refreshAttributionSuggestions()
@@ -278,7 +302,7 @@ struct SettingsPanel: View {
         section("Menubar title") {
             radioGroup(
                 selection: $trayModeRaw,
-                options: TrayMode.allCases.map { ($0.rawValue, $0.label) })
+                options: TrayMode.allCases.filter { !FleetMode.enabled || [.todayTokens,.totalTokens,.todayCost,.totalCost,.tokensPerMin,.quotaLeft,.hidden].contains($0) }.map { ($0.rawValue, $0.label) })
         }
 
         section("Font color") {
@@ -318,11 +342,13 @@ struct SettingsPanel: View {
                     hint((AnimationPace(rawValue: animationPaceRaw) ?? .default).detail)
                     hint("The cat and parrot speed up and the sand gets busier as the live token rate climbs. The pace sets how much traffic reaches the top: Light at 600K tokens/min, Moderate at 3M, Heavy at 10M.")
                 }
-            } else {
+            } else if animationStyle != "agent-usage" {
                 radioGroup(
                     selection: $iconColoringRaw,
                     options: IconColoring.allCases.map { ($0.rawValue, $0.label) })
                 hint("Gauge icons empty as quota is used. \"Color on warning only\" keeps one color until 25% is left, then amber, and red at 10%.")
+                toggleRow("Show window length letter", isOn: $showsWindowLetter)
+                hint("A letter before the gauge names the window it follows: H for 5 hours, D for a day, W for a week, M for a month. No letter while the window's length is unknown.")
             }
         }
 
@@ -337,7 +363,7 @@ struct SettingsPanel: View {
     @ViewBuilder
     private func individualItemsSection() -> some View {
         let rows = ClientTray.settingsRows(
-            presentClients: presentClients ?? [],
+            presentClients: FleetMode.enabled ? FleetUIState.shared.allClients : presentClients ?? [],
             payload: agentUsage,
             enabled: ClientTray.parseEnabledRaw(individualEnabledRaw),
             selections: ClientTray.parseSelectionsRaw(individualSelectionsRaw),
@@ -459,6 +485,7 @@ struct SettingsPanel: View {
         presentSet: Set<String>,
         tabsUniverse: [String]
     ) -> some View {
+        if FleetMode.enabled { FleetQuotaDisplaySettings() }
         section("Agent limits") {
             toggleRow("Show Agent limits card", isOn: $limitsEnabled)
             hint("Off hides the quota card on Overview and on every client tab.")
@@ -525,7 +552,7 @@ struct SettingsPanel: View {
         section("Overview cards") {
             let hiddenCards = ClientRegistry.parseIdSet(overviewHiddenRaw)
             VStack(spacing: 1) {
-                ForEach(OverviewCard.toggleable, id: \.self) { card in
+                ForEach(OverviewCard.toggleable.filter { !FleetMode.enabled || [.models,.limits,.trace].contains($0) }, id: \.self) { card in
                     HStack {
                         Text(card.label.localized)
                             .font(.caption)
@@ -925,6 +952,52 @@ struct SettingsPanel: View {
     }
 
     @ViewBuilder
+    private func languageSection() -> some View {
+        section("Language") {
+            radioGroup(
+                selection: Binding(
+                    get: { languageRaw },
+                    set: { next in
+                        guard AppLanguage.requiresRelaunch(
+                            from: languageRaw, to: next)
+                        else { return }
+                        languageRaw = next
+                        AppLanguage(rawValue: next)?.apply()
+                        showLanguageRestartPrompt = true
+                    }),
+                options: AppLanguage.allCases.map { ($0.rawValue, $0.label) })
+            hint(AgentUsageProduct.enabled ? "Takes effect the next time Agent Usage starts.":"Takes effect the next time Syrtis starts.")
+        }
+    }
+
+    private func fleetGeneralPage() -> some View {
+        VStack(alignment:.leading,spacing:14) {
+            section("Startup") {
+                if AutostartService.isAvailable {
+                    toggleRow("Launch at login",isOn:Binding(get:{autostartEnabled},set:{next in
+                        guard !autostartPending else {return}
+                        autostartMutationCommitted=true;autostartRevision += 1;autostartPending=true;autostartNotice=nil
+                        let mutation=AutostartService.change(next)
+                        Task { @MainActor in
+                            let state=await AutostartService.readState()
+                            autostartEnabled=state == .enabled;autostartPending=false
+                            if !mutation.accepted {autostartNotice=mutation.failure?.message}
+                            else if state == .requiresApproval {autostartNotice="请在系统设置的登录项中允许 Agent Usage 启动。"}
+                            else if state == .unavailable {autostartNotice="无法确认登录启动状态，请检查系统登录项。"}
+                            else if autostartEnabled != next {autostartNotice="系统登录启动状态尚未更新，请在系统设置中核对。"}
+                        }
+                    })).disabled(autostartPending)
+                    Button("打开系统登录项设置") {AutostartService.openSettings()}.font(.caption)
+                } else {Text("登录启动需要从已安装的 Agent Usage.app 运行。").font(.caption).foregroundStyle(.secondary)}
+                if let autostartNotice {Text(autostartNotice).font(.caption).foregroundStyle(.orange)}
+            }
+            languageSection()
+            Divider()
+            FleetConnectionSettings()
+        }
+    }
+
+    @ViewBuilder
     private func generalPage() -> some View {
         if AutostartService.isAvailable {
             section("Startup") {
@@ -1023,21 +1096,7 @@ struct SettingsPanel: View {
 
         cursorSyncSection()
 
-        section("Language") {
-            radioGroup(
-                selection: Binding(
-                    get: { languageRaw },
-                    set: { next in
-                        guard AppLanguage.requiresRelaunch(
-                            from: languageRaw, to: next)
-                        else { return }
-                        languageRaw = next
-                        AppLanguage(rawValue: next)?.apply()
-                        showLanguageRestartPrompt = true
-                    }),
-                options: AppLanguage.allCases.map { ($0.rawValue, $0.label) })
-            hint("Takes effect the next time Syrtis starts.")
-        }
+        languageSection()
     }
 
     /// A second (or further) Claude account isolated with `CLAUDE_CONFIG_DIR`
@@ -1243,6 +1302,9 @@ struct SettingsPanel: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            if AgentUsageProduct.enabled {
+                row("构建版本") {Text(Bundle.main.object(forInfoDictionaryKey:"AgentUsageRevision") as? String ?? "development").font(.caption).foregroundStyle(.secondary)}
+            }
             if UpdaterService.isAvailable {
                 row("Check for updates") {
                     Button("Check Now") { UpdaterService.shared.checkForUpdates() }
@@ -1255,6 +1317,8 @@ struct SettingsPanel: View {
                         .labelsHidden()
                 }
             }
+            if AgentUsageProduct.enabled && !UpdaterService.isAvailable {hint("独立更新渠道尚未配置；当前版本使用手动更新，不连接 Syrtis 的更新源。") }
+            if AgentUsageProduct.enabled {hint("Agent Usage 基于 Syrtis v2.9.0 的 MIT 许可 UI 进行修改，接入独立 collector/fleet。上游作者与第三方版权声明随应用保留。") }
             hint("Syrtis started as a fork of tokcat by handlecusion. Log parsing and pricing come from tokscale by Junho Yeo, the menu bar design draws on CodexBar by Peter Steinberger, and the running cat comes from RunCat by Takuto Nakamura. MIT licensed.")
         }
     }
@@ -1376,13 +1440,13 @@ struct SettingsPanel: View {
 
     // MARK: - Building blocks
 
-    private func section(_ label: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    @ViewBuilder private func section(_ label: String, @ViewBuilder content: () -> some View) -> some View {
+        if !FleetMode.enabled || !["Agent limits","Live trace"].contains(label) {VStack(alignment: .leading, spacing: 6) {
             Text(label.localized.uppercased())
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.tertiary)
             content()
-        }
+        }}
     }
 
     private func row(_ label: String, @ViewBuilder trailing: () -> some View) -> some View {
@@ -1507,7 +1571,7 @@ private struct MenuBarTextColorControl: View {
 private struct MenuBarTextColorPopover: View {
     @Binding var hex: String
     let level: QuotaColorLevel
-    @State private var input: String
+    @SyrtisState private var input: String
     @FocusState private var inputFocused: Bool
 
     init(hex: Binding<String>, level: QuotaColorLevel) {

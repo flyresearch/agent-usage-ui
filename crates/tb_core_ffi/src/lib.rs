@@ -14,6 +14,8 @@
 //! names (TokenBar-tokcat/src-tauri/src/*.rs) with the Tauri command plumbing
 //! stripped; keep them diffable against the originals.
 
+mod runtime_identity;
+mod native_history_import;
 mod agent_account_scope;
 mod agent_antigravity;
 mod agent_copilot;
@@ -1077,6 +1079,11 @@ pub extern "C" fn tb_tokens_per_min() -> *mut c_char {
 /// Offline and reads no user data; like every `tb_*` entry it goes through
 /// `guarded`, which initializes the rayon pool on first use.
 #[no_mangle]
+pub extern "C" fn tb_native_history_import(commit: i32) -> *mut c_char {
+    guarded("tb_native_history_import", || envelope(native_history_import::run(commit != 0)))
+}
+
+#[no_mangle]
 pub extern "C" fn tb_quota_provider_ids() -> *mut c_char {
     guarded("tb_quota_provider_ids", || {
         let ids: Vec<&str> = agent_usage::QUOTA_PROVIDERS
@@ -1270,6 +1277,29 @@ pub extern "C" fn tb_antigravity_capture() -> *mut c_char {
             RUNTIME
                 .block_on(agent_antigravity::capture())
                 .map(|account| serde_json::json!({ "key": account.key, "label": account.label }))
+                .map_err(|error| error.code().to_string()),
+        )
+    })
+}
+
+/// agy's quota without starting agy: reads agy's login item (`gemini` /
+/// `antigravity`, with `-w` only after its login marker changes), refreshes an
+/// access token in memory with the issuing OAuth client, and calls Code
+/// Assist `retrieveUserQuotaSummary`. Never writes any Keychain item and can
+/// never open a browser. Success data is `{"groups":[{"buckets":[{"id",
+/// "window","remaining_fraction","reset_time"}]}]}`, the field names `agy
+/// /usage` prints. The error is one fixed code: `not_signed_in`,
+/// `keychain_unavailable`, `paused`, `agy_login_unreadable`,
+/// `agy_login_missing_identity`, `oauth_client_not_found`,
+/// `oauth_client_rejected`, `refresh_rejected`, `network`, `auth_expired`,
+/// `unsupported_response`. Blocking (keychain + network): call off the main
+/// thread.
+#[no_mangle]
+pub extern "C" fn tb_antigravity_direct_quota() -> *mut c_char {
+    guarded("tb_antigravity_direct_quota", || {
+        envelope(
+            RUNTIME
+                .block_on(agent_antigravity::direct::direct_quota(chrono::Utc::now()))
                 .map_err(|error| error.code().to_string()),
         )
     })

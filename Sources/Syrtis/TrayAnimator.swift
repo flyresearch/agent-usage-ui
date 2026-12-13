@@ -34,6 +34,13 @@ struct TrayAnimationCPUTestConfiguration {
 final class TrayAnimator {
     static let animateKey = "tokenbar.tray.animate"
     static let styleKey = "tokenbar.tray.animationStyle"
+    /// Whether gauge icons lead with the window-length letter (H/D/W/M).
+    /// Absent means on: the letter shipped on by default.
+    static let windowLetterKey = "tokenbar.tray.windowLetter"
+
+    static func showsWindowLetter(defaults d: UserDefaults = .standard) -> Bool {
+        d.object(forKey: windowLetterKey) as? Bool ?? true
+    }
 
     static let quotaSourceKey = "tokenbar.quota.source"
 
@@ -57,7 +64,10 @@ final class TrayAnimator {
     /// Latest snapshot returned by this poller. A newer payload accepted by a
     /// dashboard or Settings poll wins through the shared publication state.
     private var polledQuota: AgentUsagePayload?
-    var quota: AgentUsagePayload? { Self.publishedQuota(polledQuota) }
+    var quota: AgentUsagePayload? {
+        let payload=Self.publishedQuota(polledQuota)
+        return FleetMode.enabled ? FleetQuotaPolicy.current(payload):payload
+    }
 
     static func publishedQuota(_ polledQuota: AgentUsagePayload?) -> AgentUsagePayload? {
         if let polledQuota, polledQuota.publicationGeneration == nil { return polledQuota }
@@ -148,7 +158,8 @@ final class TrayAnimator {
         let tabHidden = d.string(forKey: ClientRegistry.tabHiddenKey) ?? ""
         let limitsHidden = d.string(forKey: ClientRegistry.limitsHiddenKey) ?? ""
         let pace = d.string(forKey: AnimationPace.storageKey) ?? ""
-        return [style, animate, quotaSource, lastRemaining, iconColor, tabHidden, limitsHidden, pace]
+        let letter = String(showsWindowLetter(defaults: d))
+        return [style, animate, quotaSource, lastRemaining, iconColor, tabHidden, limitsHidden, pace, letter]
             .joined(separator: "|")
     }
 
@@ -234,7 +245,8 @@ final class TrayAnimator {
     /// Whether the reading the menu bar shows is stale now: the gauge fill
     /// and, since #420, the quota title use the same answer.
     var readingIsStaleNow: Bool {
-        Self.readingIsStale(
+        if FleetMode.enabled {return quotaRemaining == nil}
+        return Self.readingIsStale(
             payload: quota,
             persistedSelection: UserDefaults.standard.string(forKey: Self.quotaSourceKey)
                 ?? QuotaResolver.auto,
@@ -256,7 +268,14 @@ final class TrayAnimator {
             TrayIcons.image(
                 style: gaugeStyle, remaining: quotaRemaining,
                 dark: controller?.isDarkAppearance ?? true,
-                coloring: coloring, stale: stale),
+                coloring: coloring, stale: stale,
+                prefix: Self.showsWindowLetter()
+                    ? QuotaSelectionPolicy.resolveWindowLetter(
+                        payload: quota,
+                        persistedSelection: UserDefaults.standard.string(forKey: Self.quotaSourceKey)
+                            ?? QuotaResolver.auto,
+                        excluding: ClientRegistry.quotaExcludedClients())
+                    : nil),
             isTemplate: false)
     }
 
@@ -280,7 +299,7 @@ final class TrayAnimator {
             payload: quota,
             persistedSelection: persistedSelection,
             excluding: ClientRegistry.quotaExcludedClients(),
-            cachedRemaining: cachedQuotaRemaining)
+            cachedRemaining: AgentUsageProduct.enabled ? nil:cachedQuotaRemaining)
     }
 
     /// Reconcile a successful payload with the scalar cache. A missing outer
@@ -476,7 +495,7 @@ final class TrayAnimator {
     /// Every menu-bar icon choice with its label, for Settings and the setup
     /// card, so the two cannot drift apart.
     nonisolated static var iconStyleOptions: [(value: String, label: String)] {
-        [("cat", "Spinning cat"), ("parrot", "Party parrot"), (sandStyle, "Sand shoal")]
+        (AgentUsageProduct.enabled ? [("agent-usage", "Agent Usage")]:[]) + [("cat", "Spinning cat"), ("parrot", "Party parrot"), (sandStyle, "Sand shoal")]
             + QuotaIconStyle.allCases.map { ($0.rawValue, $0.label) }
     }
 
@@ -523,6 +542,13 @@ final class TrayAnimator {
     private func refreshIcon() {
         guard !isStopped else { return }
         let style = currentStyle
+        if AgentUsageProduct.enabled && style=="agent-usage" {
+            if let image=BrandMark.image?.copy() as? NSImage {
+                image.size=Self.frameBox;image.accessibilityDescription="Agent Usage"
+                controller?.setStaticIcon(image,isTemplate:true)
+            }
+            return
+        }
         if QuotaIconStyle(rawValue: style) != nil {
             renderGaugeIcon()
             return
@@ -625,7 +651,7 @@ final class TrayAnimator {
                 // the tray through here and nowhere else. A plain 300-second
                 // sleep meant an added account could be missing from the gauge,
                 // or a removed one still counted in it, for five minutes.
-                await ClaudeExtraRoots.RegistryChange.sleep(upTo: 300, since: registryEpoch)
+                await ClaudeExtraRoots.RegistryChange.sleep(upTo: FleetMode.enabled ? 10:300, since: registryEpoch)
             }
         }
     }
@@ -659,6 +685,7 @@ final class TrayAnimator {
         autoCapture: AntigravityAutoCapture? = nil,
         setBinding: (String?, String?) -> Void = { _ = try? TBCore.setAntigravityBinding(key: $0, marker: $1) }
     ) async -> Task<Void, Never>? {
+        guard !FleetMode.enabled else {return nil}
         let capture = autoCapture ?? .shared
         guard defaults.bool(forKey: AntigravityAutoCapture.enabledKey) else {
             setBinding(capture.currentAgyKey, capture.currentAgyMarker)
@@ -703,6 +730,12 @@ final class TrayAnimator {
         onQuotaUpdated?()
     }
 
+    private func invalidateFleetRate(generation:Int) {
+        guard !isStopped,generation>=lastAppliedRateGen else {return}
+        lastAppliedRateGen=generation;tokensPerMinRate=nil;load=0
+        updateAnimationSpeedIfPresented();onQuotaUpdated?()
+    }
+
     /// Poll the live rate to feed the spin speed. 30s cadence balances
     /// animation responsiveness against the rayon wakeup cost of each FFI
     /// call (the staticlib's mtime check wakes the entire rayon pool).
@@ -713,6 +746,7 @@ final class TrayAnimator {
                 let rate = try? await LiveRate.current(source: source)
                 guard let self, !Task.isCancelled else { break }
                 if let rate { self.applyRate(rate, generation: gen) }
+                else if FleetMode.enabled {self.invalidateFleetRate(generation:gen)}
                 try? await Task.sleep(for: .seconds(30))
             }
         }

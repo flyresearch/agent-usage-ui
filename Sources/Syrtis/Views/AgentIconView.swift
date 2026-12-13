@@ -25,6 +25,11 @@ struct AgentIconView: View {
         // Reasonix borrows upstream's Synthetic mark, as upstream does.
         "zcode", "augment", "hindsight", "muse", "reasonix",
         "kimchi", "senpi", "omp",
+        // DeepSeek Harness desktop app icon, cropped to its rounded square.
+        "dsh",
+        // WorkBuddy desktop app icon (/Applications/WorkBuddy.app), cropped
+        // to its rounded square.
+        "workbuddy",
     ]
 
     /// Clients that share another client's brand icon. The Antigravity CLI is
@@ -32,6 +37,7 @@ struct AgentIconView: View {
     /// CLI and KiloCode are the same Kilo-Org brand.
     private static let iconAliases: [String: String] = [
         "antigravity-cli": "antigravity",
+        "agy": "antigravity",
         "kilo": "kilocode",
         "grok-bot": "grok",
     ]
