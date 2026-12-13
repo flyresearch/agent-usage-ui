@@ -255,7 +255,10 @@ jobs:
 
       - name: Build Swift package
         if: steps.scope.outputs.docs_only != 'true'
-        run: swift build
+        run: |
+          swift build
+          # Bare SwiftPM runs resolve Bundle.main next to the executable.
+          cp -R Sources/Syrtis/Resources/Localizations/*.lproj "$(swift build --show-bin-path)/"
 
       - name: Core logic selftest
         if: steps.scope.outputs.docs_only != 'true'
