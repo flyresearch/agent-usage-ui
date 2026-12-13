@@ -141,7 +141,7 @@ function render() {
 
   let bodyHtml = "";
   if (activeTab === "settings") {
-    bodyHtml = renderSettings(settings, locale, settingsSavedNotice, discoverOutput);
+    bodyHtml = renderSettings(settings, locale, settingsSavedNotice, discoverOutput, currentState.price_status);
   } else if (!projection || !projection.has_data) {
     bodyHtml = `<section class="card empty-state">
       <h3>${esc(t(locale, "noDataTitle"))}</h3>
@@ -149,7 +149,7 @@ function render() {
       <button id="btn-go-settings" class="btn primary">${esc(t(locale, "openSettings"))}</button>
     </section>`;
   } else if (activeTab === "overview") {
-    bodyHtml = renderOverview(projection, locale);
+    bodyHtml = renderOverview(projection, locale) + `<p class="muted small">${esc(currentState.price_status)}</p>`;
   } else if (activeTab === "daily") {
     bodyHtml = renderDaily(projection, locale);
   } else if (activeTab === "hourly") {
@@ -249,6 +249,15 @@ function bindEvents() {
     });
   });
 
+  document.getElementById("btn-prices")?.addEventListener("click", async (event) => {
+    const button = event.currentTarget as HTMLButtonElement;
+    button.disabled = true;
+    try {
+      await invoke("refresh_prices");
+      await fetchState();
+    } finally { button.disabled = false; }
+  });
+
   const modeSelect = document.getElementById("settings-sync-mode") as HTMLSelectElement | null;
   modeSelect?.addEventListener("change", () => {
     const isMirror = modeSelect.value === "mirror";
@@ -274,6 +283,7 @@ function bindEvents() {
       mirror_remote_executable: String(fd.get("mirror_remote_executable") ?? ""),
       mirror_remote_config: String(fd.get("mirror_remote_config") ?? ""),
       mirror_remote_store: String(fd.get("mirror_remote_store") ?? ""),
+      auto_prices: fd.get("auto_prices") === "on",
       auto_refresh: fd.get("auto_refresh") === "on",
       refresh_interval_seconds: Number(fd.get("refresh_interval_seconds") ?? 300),
       launch_at_login: fd.get("launch_at_login") === "on",

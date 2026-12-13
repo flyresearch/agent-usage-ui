@@ -25,10 +25,10 @@ struct ModelsView: View {
         let point: CGPoint
     }
 
-    private static let catalog = try? PriceCatalog.bundled()
+    private let catalog = FleetMode.enabled ? PriceStore.shared?.snapshot().catalog : nil
 
     private func pricingNote(_ entry: ModelReportEntry) -> String? {
-        guard FleetMode.enabled, entry.total > 0, let catalog = Self.catalog else { return nil }
+        guard FleetMode.enabled, entry.total > 0, let catalog else { return nil }
         guard let rate = catalog.rate(for: entry.model) else {
             return "No catalog entry for %@".localized(entry.model)
         }

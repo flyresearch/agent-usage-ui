@@ -14,7 +14,7 @@ actor FleetUsageDataSource: UsageDataSource {
     nonisolated let allowsQuotaCachePersistence=false
     private var flight:Task<CollectionResult,Error>?
     private var last:CollectionResult?
-    private let pricing = try? PriceCatalog.bundled()
+    private var pricing: PriceCatalog? // Pinned for each synchronous actor projection.
     private let selectedHost:@Sendable () -> String?
     init(selectedHost:@escaping @Sendable () -> String? = {UserDefaults.standard.string(forKey:"agentusage.selectedHost").flatMap{$0.isEmpty ? nil:$0}}) {self.selectedHost=selectedHost}
     private var lastAttempt=Date.distantPast
@@ -87,6 +87,7 @@ actor FleetUsageDataSource: UsageDataSource {
     func graph(year:String?,priority:TaskPriority) async throws -> UsagePayload {try projectGraph(await result(),year:year)}
     func refreshGraph(year:String?,priority:TaskPriority) async throws -> UsagePayload {try projectGraph(await result(force:true),year:year)}
     func projectGraph(_ result:CollectionResult,year:String?) throws -> UsagePayload {
+        pricing = PriceStore.shared?.snapshot().catalog
         let all=try rows(result,year:nil);let selected=try rows(result,year:year)
         _=try messageCount(selected)
         let dated=selected.filter{$0.day != nil};let groups=Dictionary(grouping:dated,by:{$0.day!})
@@ -119,6 +120,7 @@ actor FleetUsageDataSource: UsageDataSource {
         return try projectModels(result,year:year)
     }
     func projectModels(_ result:CollectionResult,year:String?) throws -> ModelReport {
+        pricing = PriceStore.shared?.snapshot().catalog
         let rs=try rows(result,year:year);let sum=try UsageSnapshot.total(rs)
         let groups=Dictionary(grouping:rs,by:{$0.agent+"|"+$0.model+"|"+($0.provider ?? "unknown")})
         let entries=try groups.keys.sorted().map {key -> [String:Any] in
@@ -140,6 +142,7 @@ actor FleetUsageDataSource: UsageDataSource {
         try rows(result,year:year).filter { row in clients.map { $0.contains(row.agent) } ?? true }
     }
     func projectHourly(_ result:CollectionResult, year:String?, clients:[String]?) throws -> HourlyReport {
+        pricing = PriceStore.shared?.snapshot().catalog
         let rs = try scopedRows(result,year:year,clients:clients)
         _ = try int(UsageSnapshot.total(rs).total)
         let allocated = rs.filter { $0.day != nil && $0.hour != nil }
@@ -159,6 +162,7 @@ actor FleetUsageDataSource: UsageDataSource {
             "hourCoverageComplete":allocated.count == rs.count],as:HourlyReport.self)
     }
     func projectAgents(_ result:CollectionResult, year:String?, clients:[String]?) throws -> AgentsReport {
+        pricing = PriceStore.shared?.snapshot().catalog
         let rs=try scopedRows(result,year:year,clients:clients)
         _ = try int(UsageSnapshot.total(rs).total)
         let groups=Dictionary(grouping:rs) { $0.execution_role ?? "unknown" }

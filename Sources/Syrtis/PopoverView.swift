@@ -217,7 +217,9 @@ struct PopoverView: View {
         VStack(spacing: 0) {
             header
             if AgentUsageProduct.enabled {AgentUsageScopeHeader()}
-            if FleetMode.enabled {FleetStatusHeader(clients:lensClientIds,year:model.year) {Task {await model.reloadFleetScope()}}}
+            if FleetMode.enabled {FleetStatusHeader(clients:lensClientIds,year:model.year) {Task {await model.reloadFleetScope()}}
+                .onChange(of:FleetUIState.shared.priceIdentity) {_,_ in Task {await model.repriceFleet()}}
+            }
             if showQuickSettings {
                 QuickSettingsCard()
                     .padding(.horizontal, 12)

@@ -17,6 +17,31 @@ import TokenBarCore
 @MainActor @Observable final class FleetUIState {
     static let shared=FleetUIState()
     var revision=UUID()
+    var priceIdentity=PriceStore.shared?.snapshot().identity
+    var priceBusy=false
+    var priceStatus=""
+    func checkPrices(manual:Bool) async {
+        guard let store=PriceStore.shared else {priceStatus="价格目录不可用";return}
+        let defaults=UserDefaults.standard
+        let due=Date().timeIntervalSince1970-defaults.double(forKey:"agentusage.priceAttempt") >= 86400
+        if !priceBusy && (manual || (due && defaults.bool(forKey:"agentusage.autoPrices"))) {
+            priceBusy=true
+            defaults.set(Date().timeIntervalSince1970,forKey:"agentusage.priceAttempt")
+            do {try await store.refresh(); defaults.set(false,forKey:"agentusage.priceFailure")}
+            catch {defaults.set(true,forKey:"agentusage.priceFailure")}
+            priceBusy=false
+        }
+        let prices=store.snapshot()
+        if priceIdentity != prices.identity {priceIdentity=prices.identity;revision=UUID()}
+        var labels=[prices.sequence==0 ? "内置" : "已签名 #"+String(prices.sequence),prices.catalog.version,
+                    Date(timeIntervalSince1970:Double(prices.issued)).formatted(date:.numeric,time:.omitted)]
+        if prices.damaged {labels.append("缓存损坏，已回退")}
+        if defaults.bool(forKey:"agentusage.priceFailure") {labels.append("更新失败")}
+        if prices.stale {labels.append("目录已超过 7 天")}
+        if prices.expired>0 {labels.append("已过期 "+String(prices.expired)+" 项")}
+        if prices.catalog.rates.isEmpty {labels.append("价格不可用")}
+        priceStatus=labels.joined(separator:" · ")
+    }
     var fleet:FleetSnapshot?
     var local:UsageSnapshot?
     var error:String?
@@ -92,6 +117,12 @@ import TokenBarCore
         preferencesObserver=NotificationCenter.default.addObserver(forName:UserDefaults.didChangeNotification,object:nil,queue:.main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.reconcileClientPreferences() }
         }
+        Task {
+            while !Task.isCancelled {
+                await FleetUIState.shared.checkPrices(manual:false)
+                do {try await Task.sleep(for:.seconds(60))} catch {return}
+            }
+        }
         clientTask=Task {
             while !Task.isCancelled {
                 do {
@@ -160,6 +191,7 @@ struct FleetStatusHeader:View {
                 Text("\(fleet.hosts.filter{$0.state=="fresh"}.count)/\(fleet.hosts.count) 台已同步 · Asia/Singapore").font(.caption).foregroundStyle(.secondary)
                 ForEach(fleet.hosts.filter{$0.state != "fresh"}) {h in Text("\(h.host_id)：\(h.stateLabel)\(h.error.map{" · "+$0} ?? "")").font(.caption).foregroundStyle(.orange)}
             }
+            if !state.priceStatus.isEmpty {Text(state.priceStatus).font(.caption2).foregroundStyle(.secondary)}
             if let error=state.error {Text(error).font(.caption).foregroundStyle(.orange)}
             let host=selectedHost.isEmpty ? nil:selectedHost
             if (reportKey==key || key.canRetain(reportKey)),let report {

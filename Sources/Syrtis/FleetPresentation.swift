@@ -25,8 +25,9 @@ struct FleetHeaderReport: Sendable, Equatable {
 /// actual rows, not timestamps: same-time corrections must invalidate prices.
 actor FleetPresentation {
     static let shared=FleetPresentation()
-    private let catalog=try? PriceCatalog.bundled()
+
     private struct Scope: Hashable {
+        let priceID:String?
         let host:String
         let clients:[String]
         let year:String?
@@ -61,7 +62,7 @@ actor FleetPresentation {
         let today=MenuPeriod.day(now)
         let scoped=(mode == .todayCost || mode == .todayTokens) ? all.filter{$0.day==today}:all
         if mode == .todayCost || mode == .totalCost {
-            let estimate=try catalog?.summary(scoped)
+            let estimate=try PriceStore.shared?.snapshot().catalog.summary(scoped)
             return (estimate?.doubleValue.map{String(format:"≈$%.2f",$0)+(estimate?.complete == true ? "":"*")} ?? "金额 —",stale)
         }
         return (MenuSummary.compact(try UsageSnapshot.total(scoped).total),stale)
@@ -72,7 +73,9 @@ actor FleetPresentation {
         let available=fleet?.hasData(host:selectedHost) ?? (local != nil)
         guard available else {return FleetHeaderReport(unallocated:0,note:"尚无当前配置的可用用量")}
         let all=fleet?.selected(host:selectedHost) ?? local?.rows ?? []
-        let scope=Scope(host:host,clients:Array(Set(clients)).sorted(),year:year)
+        let prices=PriceStore.shared?.snapshot()
+        let catalog=prices?.catalog
+        let scope=Scope(priceID:prices?.identity,host:host,clients:Array(Set(clients)).sorted(),year:year)
         if let cached=headers[scope],cached.rows==all {return cached.report}
 #if DEBUG
         headerBuildCount+=1
@@ -85,7 +88,7 @@ actor FleetPresentation {
         let note:String
         if let cost {
             let ratio=cost.totalTokens>0 ? Double(cost.pricedTokens)/Double(cost.totalTokens)*100:100
-            note=countText+"\n目录价估算："+(cost.doubleValue.map{String(format:"≈$%.2f",$0)} ?? "—")+String(format:" · 已定价 Token %.1f%%",ratio)+"\n价格版本 "+cost.version+" · 标准短上下文/5m 缓存/峰值；不等于账单或完整对话数。"
+            note=countText+"\n目录价估算："+(cost.doubleValue.map{String(format:"≈$%.2f",$0)} ?? "—")+String(format:" · 已定价 Token %.1f%%",ratio)+"\n标准短上下文/短时缓存/峰值；不等于账单或完整对话数。"
         } else {note=countText+" · 价格目录不可用"}
         let unallocated=(try? UsageSnapshot.total(all.filter{$0.day==nil}).total) ?? 0
         let report=FleetHeaderReport(unallocated:unallocated,note:note,total:try? UsageSnapshot.total(rows).total,cost:cost?.doubleValue,costComplete:cost?.complete ?? false)

@@ -14,11 +14,36 @@ if AgentUsageProduct.enabled {
     }
 }
 
+// Exercise the same signed channel as Settings without opening the UI or collecting.
+if CommandLine.arguments.dropFirst() == ["--refresh-prices"] {
+    Task.detached {
+        do {
+            guard let store = PriceStore.shared else { exit(1) }
+            try await store.refresh()
+            let current = store.snapshot()
+            let result: [String: Any] = ["sequence": current.sequence, "version": current.catalog.version]
+            try FileHandle.standardOutput.write(contentsOf: JSONSerialization.data(withJSONObject: result))
+            exit(0)
+        } catch {
+            FileHandle.standardError.write(Data("price_refresh_failed\n".utf8))
+            exit(1)
+        }
+    }
+    dispatchMain()
+}
+
 // Read one synthetic row for installed-catalog verification, before GUI startup.
-if CommandLine.arguments.dropFirst() == ["--price-check"] {
+let checkActivePrices = CommandLine.arguments.dropFirst() == ["--active-price-check"]
+if checkActivePrices || CommandLine.arguments.dropFirst() == ["--price-check"] {
     do {
         let row = try JSONDecoder().decode(UsageRow.self, from: FileHandle.standardInput.readDataToEndOfFile())
-        let catalog = try PriceCatalog.bundled()
+        let catalog: PriceCatalog
+        if checkActivePrices {
+            guard let active = PriceStore.shared?.snapshot() else { exit(1) }
+            catalog = active.catalog
+        } else {
+            catalog = try PriceCatalog.bundled()
+        }
         let result: [String: Any] = [
             "version": catalog.version,
             "reference": catalog.references?[row.model] as Any? ?? NSNull(),

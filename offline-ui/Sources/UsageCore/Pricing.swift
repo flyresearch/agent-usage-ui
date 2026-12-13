@@ -47,7 +47,8 @@ public struct PriceCatalog:Decodable,Sendable {
         }
         return c
     }
-    public static func bundled() throws -> Self {
+    public static func bundled() throws -> Self { try decode(resource("prices-v1")) }
+    static func resource(_ name: String) throws -> Data {
         let resources: Bundle
         if Bundle.main.bundleURL.pathExtension == "app" {
             let names = ["Syrtis_UsageCore", "AgentUsageOffline_UsageCore"]
@@ -58,8 +59,8 @@ public struct PriceCatalog:Decodable,Sendable {
         } else {
             resources = Bundle.module
         }
-        guard let url=resources.url(forResource:"prices-v1",withExtension:"json",subdirectory:"Resources") else {throw UsageError.invalidSnapshot}
-        return try decode(Data(contentsOf:url))
+        guard let url=resources.url(forResource:name,withExtension:"json",subdirectory:"Resources") else {throw UsageError.invalidSnapshot}
+        return try Data(contentsOf:url)
     }
     public func estimate(_ row:UsageRow) throws -> Decimal? {
         let total=try row.tokens.total

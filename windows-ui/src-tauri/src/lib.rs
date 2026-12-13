@@ -1,5 +1,6 @@
 mod collector;
 mod model;
+mod price_updates;
 mod pricing;
 mod projection;
 mod settings;
@@ -16,11 +17,29 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow, WindowEvent};
 
+/// Exercise the Settings updater without opening the dashboard or collecting.
+pub fn refresh_price_channel() -> Result<(), String> {
+    let mut store = price_updates::Store::bundled();
+    let bytes = price_updates::download(&store.channel.url).map_err(|_| "download")?;
+    store
+        .install(&bytes, chrono::Utc::now().timestamp())
+        .map_err(|_| "install")?;
+    let (catalog, _) = store.snapshot(chrono::Utc::now().timestamp());
+    let result = serde_json::json!({"version":catalog.version,"sequence":store.sequence()});
+    serde_json::to_writer(std::io::stdout(), &result).map_err(|e| e.to_string())
+}
+
 /// Verify the installed price catalog using a row on stdin, without starting the GUI.
-pub fn check_price() -> Result<(), String> {
+pub fn check_price(active: bool) -> Result<(), String> {
     let row: model::UsageRow =
         serde_json::from_reader(std::io::stdin()).map_err(|e| e.to_string())?;
-    let catalog = PriceCatalog::bundled()?;
+    let catalog = if active {
+        price_updates::Store::bundled()
+            .snapshot(chrono::Utc::now().timestamp())
+            .0
+    } else {
+        PriceCatalog::bundled()?
+    };
     let usd = catalog
         .estimate_row_scaled(&row)?
         .map(pricing::scaled_to_usd);
@@ -35,6 +54,7 @@ pub fn check_price() -> Result<(), String> {
 #[derive(Debug, Clone, Serialize)]
 pub struct AppStatePayload {
     pub settings: AppSettings,
+    pub price_status: String,
     pub refreshing: bool,
     pub last_error: Option<String>,
     pub last_refresh_at: Option<String>,
@@ -48,13 +68,14 @@ struct SharedState {
     last_refresh_at: Mutex<Option<String>>,
     last_attempt: Mutex<Option<Instant>>,
     refreshing: AtomicBool,
-    catalog: PriceCatalog,
+    prices: Mutex<price_updates::Store>,
+    downloading: AtomicBool,
 }
 
 impl SharedState {
     fn new() -> Self {
         let settings = AppSettings::load();
-        let catalog = PriceCatalog::bundled().expect("bundled prices-v1.json must be valid");
+
         let (latest, last_error) = match collector::restore(&settings) {
             Ok(res) => (Some(Arc::new(res)), None),
             Err(err) if err == "no_saved_snapshot" => (None, None),
@@ -67,7 +88,8 @@ impl SharedState {
             last_refresh_at: Mutex::new(None),
             last_attempt: Mutex::new(None),
             refreshing: AtomicBool::new(false),
-            catalog,
+            prices: Mutex::new(price_updates::Store::bundled()),
+            downloading: AtomicBool::new(false),
         }
     }
 
@@ -77,8 +99,9 @@ impl SharedState {
         let last_error = self.last_error.lock().unwrap().clone();
         let last_refresh_at = self.last_refresh_at.lock().unwrap().clone();
         let latest = self.latest.lock().unwrap().clone();
+        let (catalog, price_status) = self.price_snapshot();
         let (projection, proj_err) = match latest.as_deref() {
-            Some(res) => match projection::project(res, filter, &self.catalog) {
+            Some(res) => match projection::project(res, filter, &catalog) {
                 Ok(p) => (Some(p), None),
                 Err(e) => (None, Some(e)),
             },
@@ -86,11 +109,58 @@ impl SharedState {
         };
         AppStatePayload {
             settings,
+            price_status,
             refreshing,
             last_error: last_error.or(proj_err),
             last_refresh_at,
             projection,
         }
+    }
+
+    fn price_snapshot(&self) -> (PriceCatalog, String) {
+        self.prices
+            .lock()
+            .unwrap()
+            .snapshot(chrono::Utc::now().timestamp())
+    }
+
+    fn check_prices(&self, manual: bool) {
+        let marker = settings::settings_file_path().with_file_name("price-check-time");
+        let now = chrono::Utc::now().timestamp();
+        if !manual {
+            if !self.settings.lock().unwrap().auto_prices {
+                return;
+            }
+            if let Some(last) = std::fs::read_to_string(&marker)
+                .ok()
+                .and_then(|s| s.parse::<i64>().ok())
+            {
+                if last > now - 86400 && last <= now {
+                    return;
+                }
+            }
+        }
+        if self.downloading.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let url = self.prices.lock().unwrap().channel.url.clone();
+        let result = price_updates::download(&url);
+        let mut store = self.prices.lock().unwrap();
+        store.failed = result
+            .and_then(|data| store.install(&data, chrono::Utc::now().timestamp()))
+            .is_err();
+        if let Some(dir) = marker.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(marker, now.to_string());
+        self.downloading.store(false, Ordering::SeqCst);
+    }
+
+    fn reprice(&self, app: &AppHandle) {
+        if let Some(res) = self.latest.lock().unwrap().as_ref() {
+            update_tray_tooltip(app, &build_tooltip(res, &self.price_snapshot().0));
+        }
+        emit_state_changed_if_visible(app);
     }
 
     fn run_refresh(&self, app: &AppHandle) -> Result<(), String> {
@@ -109,7 +179,7 @@ impl SharedState {
         let res = collector::refresh(&settings);
         match res {
             Ok(collection) => {
-                let tooltip = build_tooltip(&collection, &self.catalog);
+                let tooltip = build_tooltip(&collection, &self.price_snapshot().0);
                 *self.latest.lock().unwrap() = Some(Arc::new(collection));
                 *self.last_error.lock().unwrap() = None;
                 *self.last_refresh_at.lock().unwrap() = Some(chrono::Utc::now().to_rfc3339());
@@ -257,6 +327,20 @@ async fn refresh_now(
         shared.build_payload(&f)
     });
     join.await.map_err(|_| "refresh_task_failed".to_string())
+}
+
+#[tauri::command]
+async fn refresh_prices(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<SharedState>>,
+) -> Result<(), String> {
+    let shared = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        shared.check_prices(true);
+        shared.reprice(&app);
+    })
+    .await
+    .map_err(|_| "price_refresh_failed".to_string())
 }
 
 #[tauri::command]
@@ -424,6 +508,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_state,
             refresh_now,
+            refresh_prices,
             save_settings,
             run_discover,
             set_window_pinned,
@@ -444,7 +529,7 @@ pub fn run() {
             let initial_tooltip = {
                 let latest = shared_for_setup.latest.lock().unwrap();
                 match latest.as_deref() {
-                    Some(res) => build_tooltip(res, &shared_for_setup.catalog),
+                    Some(res) => build_tooltip(res, &shared_for_setup.price_snapshot().0),
                     None => "Agent Usage".to_string(),
                 }
             };
@@ -504,6 +589,21 @@ pub fn run() {
                     _ => {}
                 });
             }
+
+            let prices = shared_for_setup.clone();
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let mut status = prices.price_snapshot().1;
+                loop {
+                    prices.check_prices(false);
+                    let next = prices.price_snapshot().1;
+                    if next != status {
+                        prices.reprice(&handle);
+                        status = next;
+                    }
+                    std::thread::sleep(Duration::from_secs(60));
+                }
+            });
 
             // Background auto-refresh loop
             let bg_app = app.handle().clone();

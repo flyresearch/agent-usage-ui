@@ -6,7 +6,8 @@ export function renderSettings(
   settings: AppSettings,
   locale: Locale,
   savedNotice: boolean,
-  discoverOutput: string | null
+  discoverOutput: string | null,
+  priceStatus: string
 ): string {
   const intervals = [
     { val: 60, label: "1 min" },
@@ -61,6 +62,14 @@ export function renderSettings(
         <span>${esc(t(locale, "settingsStateDir"))}</span>
         <input type="text" name="state_directory" value="${esc(settings.state_directory)}" spellcheck="false" />
       </label>
+      <div class="field">
+        <span>${esc(priceStatus)}</span>
+        <label class="checkbox-label">
+          <input type="checkbox" name="auto_prices" ${settings.auto_prices ? "checked" : ""} />
+          ${esc(t(locale, "autoPrices"))}
+        </label>
+        <button type="button" class="btn" id="btn-prices">${esc(t(locale, "checkPrices"))}</button>
+      </div>
       <div class="field-row">
         <label class="checkbox-label">
           <input type="checkbox" name="auto_refresh" ${settings.auto_refresh ? "checked" : ""} />

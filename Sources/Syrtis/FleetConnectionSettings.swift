@@ -8,11 +8,21 @@ struct FleetConnectionSettings: View {
     @SyrtisState private var ready = false
     @SyrtisState private var busy = false
     @SyrtisState private var message = ""
+    @AppStorage("agentusage.autoPrices") private var autoPrices=false
     private var root: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("AgentUsageOffline") }
     private var connection: URL { root.appendingPathComponent("connection.json") }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            let prices=FleetUIState.shared
+            HStack {
+                Toggle("每天检查公开参考价",isOn:$autoPrices)
+                Button(prices.priceBusy ? "正在检查…" : "立即检查价格") {
+                    Task {await prices.checkPrices(manual:true)}
+                }.disabled(prices.priceBusy)
+            }
+            Text(prices.priceStatus).font(.caption).foregroundStyle(.secondary)
+            Divider()
             Text("机器与数据来源").font(.headline)
             Text("只读取你选择的日志或数据库。保存前会试采集；现有配置和统计库保留，检测失败不会切换连接。")
                 .font(.caption).foregroundStyle(.secondary)

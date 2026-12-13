@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UsageCore
 import TokenBarCore
 
 /// The set of analysis lenses, echoing tokscale's TUI tabs. The client tab
@@ -890,6 +891,22 @@ private struct DashboardSnapshot {
         agents = nil; agentsClients = nil; agentsRequest = UUID(); agentsLoading = false
         fleetScopeVersion &+= 1
     }
+    func repriceFleet() async {
+        guard FleetMode.enabled else {return}
+        let state=FleetUIState.shared
+        guard let result = state.fleet.map(CollectionResult.fleet) ?? state.local.map(CollectionResult.local) else {return}
+        let year=self.year
+        let identity=state.priceIdentity
+        resetFleetAnalysis()
+        invalidateModel()
+        _ = try? await gatedGraph(kind:.manual) {
+            try await FleetUsageDataSource.shared.projectGraph(result,year:year)
+        } commit: { payload in
+            guard self.year==year,state.priceIdentity==identity else {return .rejected}
+            return self.apply(payload:payload,expectedYear:year)
+        }
+    }
+
     func reloadFleetScope() async {
         guard FleetMode.enabled else {return}
         resetFleetAnalysis()

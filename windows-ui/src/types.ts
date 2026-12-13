@@ -132,6 +132,7 @@ export interface AppSettings {
   mirror_remote_executable: string;
   mirror_remote_config: string;
   mirror_remote_store: string;
+  auto_prices: boolean;
   auto_refresh: boolean;
   refresh_interval_seconds: number;
   launch_at_login: boolean;
@@ -142,6 +143,7 @@ export interface AppSettings {
 
 export interface AppStatePayload {
   settings: AppSettings;
+  price_status: string;
   refreshing: boolean;
   last_error: string | null;
   last_refresh_at: string | null;
