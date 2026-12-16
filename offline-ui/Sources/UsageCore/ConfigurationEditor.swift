@@ -11,7 +11,7 @@ public struct SourceDraft: Identifiable, Sendable {
     public init(name: String = "source", adapter: String = "codex-jsonl", paths: [String] = []) {
         self.name = name; self.adapter = adapter; self.paths = paths
     }
-    public static let adapters = ["codex-jsonl", "claude-jsonl", "workbuddy-jsonl", "agy-sqlite", "hermes-sqlite", "openclaw-sqlite", "openclaw-codex-jsonl"]
+    public static let adapters = ["codex-jsonl", "claude-jsonl", "workbuddy-jsonl", "dsh-jsonl", "agy-sqlite", "hermes-sqlite", "openclaw-sqlite", "openclaw-codex-jsonl"]
 }
 public struct AliasDraft: Identifiable, Sendable {
     public var id = UUID()

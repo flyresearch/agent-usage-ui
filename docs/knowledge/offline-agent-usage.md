@@ -502,7 +502,7 @@ upstream provider stack or a claim of complete product parity.
 
 | Upstream change | Fleet disposition |
 |---|---|
-| DeepSeek Harness source in 2.8 | Pending independent collector adapter and fixtures; adding an icon alone would not collect its usage. No source configuration is changed by this audit. |
+| DeepSeek Harness source in 2.8 | Now covered by the independent collector's `dsh-jsonl` adapter in p2b-21 (v4 `assistant/message` and `compaction/summary` usage, explicit coverage gaps); adding an icon alone was not parser support. No source configuration is changed by this audit. |
 | Window-card refresh spinner and unread-tail handling in 2.8 | That upstream window-usage/attribution view is not the fleet quota card. Fleet shows its own loading, stale and missing-sample states. The upstream fix is not transplanted into an unused path. |
 | Gauge H/D/W/M window letters and preference in 2.9 | Adopted from reviewed MIT upstream commits `91c82d1`, `35ba81e`, `497981a`, retaining LICENSE attribution. Letter mapping, monospace rendering, preference, localizations and upstream regression checks are included. |
 | Native quota selection/freshness | Fleet enables the source/window picker, aligns its remaining-percent title with the same selected window as the gauge, and expires readings after 90 seconds or a passed reset. Native bridge polling remains coalesced and rate-limited; tray consumers re-read about every ten seconds. |
@@ -513,7 +513,7 @@ independent observation archive is the upstream account-attributed history store
 Unknown duration produces no letter. Fleet quota polling also bypasses the legacy
 Antigravity capture/binding initializer, including shared dashboard call sites.
 
-Remaining differences include DSH collection, full named-agent/session detail,
+Remaining differences include full named-agent/session detail,
 account management and subscription attribution, cross-restart account-bound
 trend history, additional quota providers, individual client menu-bar items and
 auto-update distribution. They are not hidden behind a percentage-complete claim.
@@ -551,7 +551,7 @@ No row is waived merely because this installation has not used it yet.
 
 | ID | Capability to retain | Present state / gap | Acceptance evidence |
 |---|---|---|---|
-| R01 | All upstream supported usage sources | Native: original 42-client engine registry at 2d64ec4 restored, including DSH; fleet: six independent collector families. Live qualification is source-specific | One row per upstream source with format/revision, actual adapter tests and qualification status; icon/registry presence is not parser support |
+| R01 | All upstream supported usage sources | Native: original 42-client engine registry at 2d64ec4 restored, including DSH; fleet: seven independent collector families, including DSH JSONL (`dsh-jsonl`, p2b-21). Live qualification is source-specific | One row per upstream source with format/revision, actual adapter tests and qualification status; icon/registry presence is not parser support |
 | R02 | Source discovery, additional roots, import/sync workflows | Partial: explicit local/SSH configuration works; upstream discovery and import paths need classification | Bounded discovery, preview/selection, overlap rejection, errors and source-specific import checks |
 | R03 | Tokens, metered calls, models, costs and date attribution | Partial: known totals and estimates implemented; original counts/attribution may differ | Reconciliation fixtures and real-source comparisons; distinguish estimates, billed spend, unknown counts and missing dates |
 | R04 | Overview, models, daily/monthly/hourly, Stats and Agents lenses | Partial: all tabs exist; some data dimensions are narrower | Every metric/filter/drilldown mapped to a real data path; no placeholder values presented as measured values |
@@ -967,7 +967,7 @@ separate contract and is not inferred from native availability.
 | `kimchi` | Local parser | Not implemented |
 | `senpi` | Local parser | Not implemented |
 | `omp` | Local parser | Not implemented |
-| `dsh` | Local parser | Not implemented |
+| `dsh` | Local parser | DSH JSONL (`dsh-jsonl`, p2b-21) |
 | `workbuddy` | Not in the pinned upstream engine | WorkBuddy JSONL |
 
 The native quota table contains Codex, Claude, Antigravity, Copilot, Grok,

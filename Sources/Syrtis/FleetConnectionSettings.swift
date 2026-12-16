@@ -148,6 +148,10 @@ struct FleetConnectionSettings: View {
                 Text("选择 WorkBuddy 的 projects 目录，包含主会话与子代理日志。")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            if source.wrappedValue.adapter == "dsh-jsonl" {
+                Text("选择 DeepSeek Harness 的 sessions 目录（默认 ~/.dsh/sessions）。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             ForEach(source.wrappedValue.paths.indices, id: \.self) { index in
                 HStack {
                     Text(source.wrappedValue.paths[index]).font(.caption).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
@@ -167,8 +171,8 @@ struct FleetConnectionSettings: View {
     }
     private func adapterName(_ id: String) -> String {
         ["codex-jsonl": "Codex", "claude-jsonl": "Claude Code", "workbuddy-jsonl": "WorkBuddy",
-         "agy-sqlite": "Antigravity CLI", "hermes-sqlite": "Hermes", "openclaw-sqlite": "OpenClaw",
-         "openclaw-codex-jsonl": "OpenClaw 专属 Codex 日志"][id] ?? id
+         "dsh-jsonl": "DeepSeek Harness", "agy-sqlite": "Antigravity CLI", "hermes-sqlite": "Hermes",
+         "openclaw-sqlite": "OpenClaw", "openclaw-codex-jsonl": "OpenClaw 专属 Codex 日志"][id] ?? id
     }
     private func pathField(_ title: String, path: Binding<String>, directory: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
