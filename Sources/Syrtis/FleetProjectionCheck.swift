@@ -8,6 +8,13 @@ import TokenBarCore
 enum FleetProjectionCheck {
     static func run() async -> Int32 {
         do {
+            let build = FleetBuildInfo(["AgentUsageRevision": "abcdef123456",
+                "AgentUsageCollectorVersion": "1.0 · p1", "AgentUsageBuiltAt": "2026-01-01 00:00 UTC",
+                "AgentUsageDirty": true])
+            guard build.revision == "abcdef123456", build.collector == "1.0 · p1",
+                  build.builtAt == "2026-01-01 00:00 UTC", build.status.contains("dirty"),
+                  FleetBuildInfo(["AgentUsageDirty": false]).status.contains("clean"),
+                  FleetBuildInfo([:]).dirty == nil else { throw FleetSourceError.unavailable }
             guard AgentUsageMode.resolve(arguments:[],stored:nil,hasFleetConfiguration:false) == .native,
                   AgentUsageMode.resolve(arguments:[],stored:nil,hasFleetConfiguration:true) == .fleet,
                   AgentUsageMode.resolve(arguments:[],stored:"native",hasFleetConfiguration:true) == .native,
@@ -167,7 +174,7 @@ enum FleetProjectionCheck {
             try await FleetPresentationCheck.run(snapshot:snapshot,priced:priced,fleet:fleet)
             try await NativeClaudeBridge.check()
             try FleetFailureTracker.check()
-            print("{\"passed\":64,\"failed\":[]}");return 0
+            print("{\"passed\":65,\"failed\":[]}");return 0
         } catch {print("{\"passed\":0,\"failed\":[\"fleet_projection\"]}");return 1}
     }
 }

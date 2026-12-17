@@ -4,7 +4,7 @@ id: offline-agent-usage
 kind: canonical
 scope: repository
 read_when: changing the isolated local collector UI
-last_verified: 2026-12-13
+last_verified: 2026-12-17
 sources: ["offline-ui/Sources/UsageCore/PriceUpdates.swift", "windows-ui/src-tauri/src/price_updates.rs", "scripts/pricing_audit.py", "scripts/price_release.py", "scripts/check_price_channel.py", "Sources/Syrtis/NativeClaudeBridge.swift", "Sources/Syrtis/AgentUsageMode.swift", "Sources/Syrtis/AgentUsagePreferencesMigration.swift", "crates/tb_core_ffi/src/runtime_identity.rs", "crates/tb_core_ffi/src/native_history_import.rs", "offline-ui/Package.swift", "offline-ui/Sources/UsageCore/Snapshot.swift", "offline-ui/Sources/UsageCore/Fleet.swift", "offline-ui/Sources/UsageCore/Collector.swift", "offline-ui/Sources/AgentUsage/App.swift", "offline-ui/Sources/AgentUsage/DashboardView.swift", "offline-ui/scripts/bundle.sh", "Makefile", "offline-ui/Sources/UsageCore/CoverageDiagnostics.swift", "offline-ui/Sources/UsageCore/ConfigurationEditor.swift", "Sources/Syrtis/FleetCoverageView.swift", "Sources/Syrtis/FleetConnectionSettings.swift", "Sources/Syrtis/FleetLiveViews.swift", "offline-ui/Sources/UsageCore/CodexQuota.swift", "offline-ui/Sources/UsageCore/AgyQuota.swift", "crates/tb_core_ffi/src/agent_antigravity_direct.rs", "Sources/Syrtis/FleetUsageDataSource.swift", "offline-ui/Sources/UsageCore/RecentActivity.swift", "offline-ui/Sources/UsageCore/ClaudeQuota.swift", "scripts/claude-statusline-bridge.py", "scripts/test_claude_statusline_bridge.py", "offline-ui/Sources/UsageCore/NativeQuotaHistory.swift", "offline-ui/Tests/UsageCoreTests/QuotaHistoryChecks.swift", "Sources/Syrtis/FleetQuotaPolicy.swift", "Sources/Syrtis/FleetQuotaDisplaySettings.swift", "Sources/Syrtis/QuotaSelectionPolicy.swift", "Sources/Syrtis/TrayIcons.swift", "Sources/Syrtis/UpdaterService.swift", "Sources/Syrtis/ClientTray.swift", "Sources/Syrtis/FleetRuntime.swift", "Sources/Syrtis/FleetPresentation.swift", "Sources/Syrtis/FleetPresentationCheck.swift", "Sources/Syrtis/Views/StatsView.swift", "offline-ui/Sources/UsageCore/QuotaHistoryPresentation.swift", "offline-ui/Tests/UsageCoreTests/QuotaPresentationChecks.swift", "Sources/Syrtis/FleetFailureAlert.swift"]
 ---
 
@@ -52,6 +52,16 @@ Int64-incompatible values fail projection. Cost/message fields required by the
 legacy DTO are internal placeholders: offline presentation marks those metrics
 unavailable and uses token rankings. Later extensions below add hourly and
 controlled-role analysis, recent rate and optional native Codex quota. Machine selection is applied before projection.
+
+Coverage diagnostics show the UI revision, UI working tree status, UTC build time
+and the bundled collector and parser versions. The builder reads the copied
+binary's JSON `--version` output. Older binaries show an unknown version.
+These fields describe the installed app, independently of remote host snapshots.
+
+For a local macOS 26 SDK build only, set `AGENT_USAGE_LOCAL_POPOVER=1`
+when running `make fleet-ui-app` to use the legacy popover. This option is
+disabled for CI and builds configured with an update feed. Distribution builds
+require the macOS 27 SDK and expanded interface support.
 
 Build and check the original target with `make fleet-ui-check`; assemble the
 local application using `make fleet-ui-app COLLECTOR_BINARY=ABSOLUTE_BINARY

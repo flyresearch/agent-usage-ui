@@ -21,6 +21,28 @@ struct FleetCoverageView: View {
     }
 }
 
+struct FleetBuildInfo {
+    let revision: String
+    let collector: String
+    let builtAt: String
+    let dirty: Bool?
+
+    init(_ info: [String: Any]) {
+        revision = info["AgentUsageRevision"] as? String ?? "未知"
+        collector = info["AgentUsageCollectorVersion"] as? String ?? "未知"
+        builtAt = info["AgentUsageBuiltAt"] as? String ?? "未知"
+        dirty = info["AgentUsageDirty"] as? Bool
+    }
+
+    var status: String {
+        switch dirty {
+        case .some(true): return "含未提交改动 (dirty)"
+        case .some(false): return "已提交 (clean)"
+        case nil: return "状态未知"
+        }
+    }
+}
+
 /// A captured report: refreshing the dashboard cannot move rows while reading.
 struct FleetCoverageDetails: View {
     let report: CoverageReport
@@ -39,6 +61,17 @@ struct FleetCoverageDetails: View {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     Text("以下诊断涵盖所选机器的全部来源和日期，不随图表的 Agent、模型或日期筛选缩小。同步成功不代表历史用量完整。")
                         .font(.caption2).foregroundStyle(.secondary)
+                    let build = FleetBuildInfo(Bundle.main.infoDictionary ?? [:])
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("本机应用构建").font(.caption.bold())
+                        Text("UI  \(build.revision) · \(build.status)")
+                            .foregroundStyle(build.dirty == true ? Color.orange : Color.primary)
+                        Text("内置采集器  \(build.collector)")
+                        Text("构建时间  \(build.builtAt)")
+                    }
+                    .font(.caption)
+                    .textSelection(.enabled)
+                    Divider()
                     ForEach(report.unavailableHosts, id: \.self) { host in
                         Text("\(host)：尚无当前配置的可用快照").font(.caption).foregroundStyle(.orange)
                     }
