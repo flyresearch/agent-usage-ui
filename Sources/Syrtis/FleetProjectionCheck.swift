@@ -8,6 +8,13 @@ import TokenBarCore
 enum FleetProjectionCheck {
     static func run() async -> Int32 {
         do {
+            let build = FleetBuildInfo(["AgentUsageRevision": "abcdef123456",
+                "AgentUsageCollectorVersion": "1.0 · p1", "AgentUsageBuiltAt": "2026-01-01 00:00 UTC",
+                "AgentUsageDirty": true])
+            guard build.revision == "abcdef123456", build.collector == "1.0 · p1",
+                  build.builtAt == "2026-01-01 00:00 UTC", build.status.contains("dirty"),
+                  FleetBuildInfo(["AgentUsageDirty": false]).status.contains("clean"),
+                  FleetBuildInfo([:]).dirty == nil else { throw FleetSourceError.unavailable }
             guard AgentUsageMode.resolve(arguments:[],stored:nil,hasFleetConfiguration:false) == .native,
                   AgentUsageMode.resolve(arguments:[],stored:nil,hasFleetConfiguration:true) == .fleet,
                   AgentUsageMode.resolve(arguments:[],stored:"native",hasFleetConfiguration:true) == .native,
@@ -97,6 +104,26 @@ enum FleetProjectionCheck {
             analysisRows.append(child);analysis["rows"]=analysisRows
             var analysisTotal=total;analysisTotal["output"]=12;analysis["totals"]=analysisTotal
             let a=try UsageSnapshot.decode(JSONSerialization.data(withJSONObject:analysis))
+            let entries = try await source.projectModels(.local(a), year: nil).modelLevelEntries
+            guard ModelRowTitle.repeated(entries.map(\.model)) == ["example-model"],
+                  ModelRowTitle.repeated(entries.filter { $0.client == "codex" }.map(\.model)).isEmpty,
+                  ModelRowTitle.agentLabel(["dsh"]) == "DSH",
+                  ModelRowTitle.agentLabel(["codex", "claude"]) == "Claude + Codex"
+            else { throw FleetSourceError.unavailable }
+            let labelGraph = try await source.projectGraph(.local(a), year: nil)
+            let labelsOK = await MainActor.run {
+                let ids = ["codex", "claude"]
+                let colors = ModelColorMap(report: nil)
+                guard let day = labelGraph.contributions.first,
+                      let month = MonthlyView.monthRows(payload: labelGraph, clientIds: ids).first
+                else { return false }
+                let daily = DailyView(payload: labelGraph, clientIds: ids, colors: colors).models(for: day)
+                let monthly = MonthlyView.modelSlices(for: month, clientIds: ids, colors: colors)
+                return daily.count == 1 && monthly.count == 1
+                    && daily.first?.clients == Set(ids) && monthly.first?.clients == Set(ids)
+                    && daily.first?.tokens == 105 && monthly.first?.tokens == 105
+            }
+            guard labelsOK else { throw FleetSourceError.unavailable }
             let hours=try await source.projectHourly(.local(a),year:nil,clients:nil)
             guard hours.entries.count==1,hours.entries[0].total==105,hours.entries[0].hour=="2026-01-01 08:00",hours.unallocatedTokens==7,hours.hourCoverageComplete==false,hours.costEstimate==nil else {throw FleetSourceError.unavailable}
             let codexHours=try await source.projectHourly(.local(a),year:"2026",clients:["codex"])
@@ -147,7 +174,7 @@ enum FleetProjectionCheck {
             try await FleetPresentationCheck.run(snapshot:snapshot,priced:priced,fleet:fleet)
             try await NativeClaudeBridge.check()
             try FleetFailureTracker.check()
-            print("{\"passed\":62,\"failed\":[]}");return 0
+            print("{\"passed\":65,\"failed\":[]}");return 0
         } catch {print("{\"passed\":0,\"failed\":[\"fleet_projection\"]}");return 1}
     }
 }

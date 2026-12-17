@@ -53,6 +53,7 @@ struct ModelsView: View {
         let rows = (report?.modelLevelEntries ?? [])
             .filter { allow.contains($0.client) }
             .sorted { $0.cost != $1.cost ? $0.cost > $1.cost : $0.total > $1.total }
+        let repeated = ModelRowTitle.repeated(rows.map(\.model))
         let totalCost = rows.reduce(0) { $0 + $1.cost }
         let totalTokens = rows.reduce(Int64(0)) { $0.saturatingAdding($1.total) }
 
@@ -87,7 +88,7 @@ struct ModelsView: View {
             } else {
                 VStack(spacing: 10) {
                     ForEach(rows, id: \.rowID) { entry in
-                        row(entry, totalCost: totalCost)
+                        row(entry, totalCost: totalCost, showAgent: repeated.contains(entry.model))
                     }
                 }
                 .coordinateSpace(name: Self.rowsSpace)
@@ -115,7 +116,7 @@ struct ModelsView: View {
         }
     }
 
-    private func row(_ entry: ModelReportEntry, totalCost: Double) -> some View {
+    private func row(_ entry: ModelReportEntry, totalCost: Double, showAgent: Bool) -> some View {
         let share = totalCost > 0 ? entry.cost / totalCost * 100 : 0
         let isHovered = hover?.entry.rowID == entry.rowID
         return HStack(spacing: 8) {
@@ -132,10 +133,8 @@ struct ModelsView: View {
                     radius: isHovered ? 3 : 0)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(entry.model)
+                    ModelRowTitle(model: entry.model, clients: showAgent ? [entry.client] : [])
                         .font(.caption)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
                     Text(String(format: "%.1f%%", share))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.tertiary)

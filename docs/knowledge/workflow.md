@@ -4,7 +4,7 @@ id: kb-workflow
 kind: canonical
 scope: repository
 read_when: creating a branch, reviewing a change, touching external contributions, or preparing integration
-last_verified: 2026-09-27
+last_verified: 2026-12-17
 sources: ["AGENTS.md", ".github/workflows/ci.yml", ".github/workflows/ci-release.yml", ".github/workflows/release.yml", "vendor/README.md", "public GitHub contribution history"]
 ---
 
@@ -32,14 +32,15 @@ flowchart LR
     SPEC[明確任務與範圍] --> BRANCH[獨立 branch/worktree]
     BRANCH --> IMPLEMENT[小批次實作]
     IMPLEMENT --> VERIFY[測試與 diff 審查]
-    VERIFY --> REPORT[回報證據與剩餘風險]
+    VERIFY --> SAVE[依預設提交並推送任務分支]
+    SAVE --> REPORT[回報證據與剩餘風險]
     REPORT --> AUTHORIZE{使用者授權 integration?}
     AUTHORIZE -->|否| HOLD[保留 branch，等待決定]
-    AUTHORIZE -->|是| INTEGRATE[push / PR / merge / release]
+    AUTHORIZE -->|是| INTEGRATE[PR / merge / release]
     INTEGRATE --> CLEAN[驗證後清理已完成的 topic 狀態]
 ```
 
-計畫核准只代表可以按計畫工作，不代表可以 push、開 PR、merge、tag 或發版。每個不可逆的遠端狀態變更都要有明確的使用者授權。
+開發任務完成後，預設提交並正常推送專案的任務分支。使用者另有指示時依其要求執行。僅諮詢或審查時不修改倉庫。
 
 ## Branch and worktree
 
@@ -78,14 +79,19 @@ flowchart LR
 | 動作 | 預設狀態 | 需要的明確授權 |
 |---|---|---|
 | 在目前 worktree 寫 code 或 docs | 允許，限任務範圍 | 不需另問，但要遵守本文件與 private boundary |
-| 建立 commit | 只有使用者要求時 | 使用者明確要求 commit，或明確指定交付方式 |
-| Push branch | 等待 | 使用者明確說可以 push |
+| 建立 commit | 驗證後預設執行 | 僅限本次任務的檔案，使用英文提交訊息 |
+| Push branch | 預設正常推送 | 僅限專案的任務分支，排除外部貢獻者分支 |
+| 強制推送、遠端部署 | 等待 | 使用者單獨明確授權 |
 | 開 PR | 等待 | 使用者明確說可以開 PR |
 | Merge 或 fast-forward main | 等待 | 使用者明確說可以 merge |
 | Tag、release、改 appcast/cask | 等待 | 使用者明確要求該次發版或修正 |
 | 修改 dirty main checkout | 禁止 | 本任務不接受；另行取得明確授權後才可評估 |
 
-> **授權邊界：** 綠燈不是授權。完成驗證後停止在回報點，讓使用者決定是否整合。
+跨倉庫任務須逐一完成以下檢查。
+
+1. 審查差異，執行相關測試、`git diff --check` 和 `git diff --cached --check`。排除私人資料與無關修改，檢查失敗先修正。
+2. 核對目標分支與待推送的提交。推送後以 `git ls-remote` 確認該分支與本機 HEAD 一致。遇到衝突、權限問題或分支保護時保留工作並報告。
+3. 本機安裝須從已提交且乾淨的工作區建置，同時檢查 UI 與採集器，安裝後核對版本。逐倉報告提交、分支、推送與部署狀態。
 
 ## Dirty-checkout isolation
 

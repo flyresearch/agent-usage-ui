@@ -57,6 +57,7 @@ struct ModelBreakdownCard: View {
         let rows = (report?.modelLevelEntries ?? [])
             .filter { allow.contains($0.client) }
             .sorted { $0.cost != $1.cost ? $0.cost > $1.cost : $0.total > $1.total }
+        let repeated = ModelRowTitle.repeated(rows.map(\.model))
         let totalCost = rows.reduce(0) { $0 + $1.cost }
 
         DashCard(
@@ -90,7 +91,7 @@ struct ModelBreakdownCard: View {
                         expanded ? rows : Array(rows.prefix(Self.maxRows)),
                         id: \.self.rowID
                     ) { entry in
-                        row(entry)
+                        row(entry, showAgent: repeated.contains(entry.model))
                     }
                 }
                 .coordinateSpace(name: Self.rowsSpace)
@@ -146,7 +147,7 @@ struct ModelBreakdownCard: View {
         }
     }
 
-    private func row(_ entry: ModelReportEntry) -> some View {
+    private func row(_ entry: ModelReportEntry, showAgent: Bool) -> some View {
         let isHovered = hover?.entry.rowID == entry.rowID
         return HStack(spacing: 8) {
             Circle()
@@ -161,10 +162,8 @@ struct ModelBreakdownCard: View {
                     color: Color.primary.opacity(isHovered ? 0.65 : 0),
                     radius: isHovered ? 3 : 0)
             VStack(alignment: .leading, spacing: 3) {
-                Text(entry.model)
+                ModelRowTitle(model: entry.model, clients: showAgent ? [entry.client] : [])
                     .font(.caption)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
                 segmentBar(entry, isHovered: isHovered)
             }
             Spacer(minLength: 8)

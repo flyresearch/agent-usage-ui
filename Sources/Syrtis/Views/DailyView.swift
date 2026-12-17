@@ -50,6 +50,7 @@ struct DailyView: View {
         let key: String
         let model: String
         let provider: String
+        var clients: Set<String> = []
         let color: String
         var input: Int64
         var output: Int64
@@ -109,6 +110,7 @@ struct DailyView: View {
                 color: colors.color(cc.providerId, model),
                 input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0,
                 tokens: 0, cost: 0)
+            slot.clients.insert(cc.client)
             slot.input = slot.input.saturatingAdding(cc.tokens.input)
             slot.output = slot.output.saturatingAdding(cc.tokens.output)
             slot.cacheRead = slot.cacheRead.saturatingAdding(cc.tokens.cacheRead)
@@ -190,7 +192,9 @@ struct DailyView: View {
 
             if isOpen {
                 VStack(spacing: 4) {
-                    ForEach(models(for: row.contribution), id: \.key) { slice in
+                    let slices = models(for: row.contribution)
+                    let repeated = ModelRowTitle.repeated(slices.map(\.model))
+                    ForEach(slices, id: \.key) { slice in
                         let isHovered = hover?.slice.key == slice.key
                         HStack(spacing: 8) {
                             Circle()
@@ -204,10 +208,9 @@ struct DailyView: View {
                                 .shadow(
                                     color: Color.primary.opacity(isHovered ? 0.65 : 0),
                                     radius: isHovered ? 3 : 0)
-                            Text(slice.model)
+                            ModelRowTitle(model: slice.model,
+                                          clients: repeated.contains(slice.model) ? slice.clients : [])
                                 .font(.caption2)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
                             Spacer()
                             Text(Format.compactTokens(slice.tokens))
                                 .font(.caption2.monospacedDigit())

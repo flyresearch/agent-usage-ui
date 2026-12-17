@@ -11,8 +11,20 @@ test -x "$collector"
 test -f "$collector_source/LICENSE"
 test -d "$collector_source/third_party"
 cd "$(dirname "$0")/.."
+build_identity() {
+    revision=$(git rev-parse --short=12 HEAD)
+    changes=$(git status --porcelain --untracked-files=normal)
+    if [ -n "$changes" ]; then revision="$revision-dirty"; fi
+    printf '%s' "$revision"
+}
+initial=$(build_identity)
 cargo build --release --locked -p tb_core_ffi
-swift build --product Syrtis
+if [ "${AGENT_USAGE_LOCAL_POPOVER:-0}" = 1 ]; then
+    test -z "${CI:-}${AGENT_USAGE_FEED_URL:-}${AGENT_USAGE_UPDATE_PUBLIC_KEY:-}" || exit 1
+    swift build --product Syrtis -Xswiftc -DAGENT_USAGE_LOCAL_POPOVER
+else
+    swift build --product Syrtis
+fi
 bin=$(swift build --show-bin-path)
 app=${AGENT_USAGE_APP_DIR:-'.build/fleet/Agent Usage.app'}
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
@@ -47,11 +59,28 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string><string>zh-Hant</string></array>
 </dict></plist>
 PLIST
-revision=$(git rev-parse --short=12 HEAD)
-if ! git diff --quiet || ! git diff --cached --quiet; then revision="$revision-dirty"; fi
-/usr/libexec/PlistBuddy -c "Add :AgentUsageRevision string $revision" "$app/Contents/Info.plist"
-python3 - "$app/Contents/Info.plist" <<'PYCONFIG'
-import base64, os, plistlib, sys, urllib.parse
+revision=$(build_identity)
+test "$revision" = "$initial" || { echo 'UI checkout changed during build' >&2; exit 1; }
+python3 - "$app/Contents/Info.plist" "$revision" "$app/Contents/MacOS/agent-usage" <<'PYCONFIG'
+import base64, datetime, json, os, plistlib, re, subprocess, sys, urllib.parse
+path, revision, binary = sys.argv[1:]
+with open(path, 'rb') as f: info = plistlib.load(f)
+info['AgentUsageRevision'] = revision
+info['AgentUsageDirty'] = revision.endswith('-dirty')
+info['AgentUsageBuiltAt'] = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
+# Older collectors have no version command. Never infer their version from a checkout.
+try:
+    raw = subprocess.check_output([binary, '--version'], stderr=subprocess.DEVNULL, timeout=5)
+    version = json.loads(raw)
+    if isinstance(version, dict) and version.get('kind') == 'version':
+        parts = [version.get(k) for k in ('collector_version', 'parser_version')]
+        if all(isinstance(v, str) and re.fullmatch(r'[A-Za-z0-9._+-]{1,64}', v) for v in parts):
+            info['AgentUsageCollectorVersion'] = ' · '.join(parts)
+except (OSError, subprocess.SubprocessError, ValueError):
+    pass
+if 'AgentUsageCollectorVersion' not in info:
+    print('collector_version_unavailable', file=sys.stderr)
+with open(path, 'wb') as f: plistlib.dump(info, f)
 feed=os.environ.get('AGENT_USAGE_FEED_URL')
 key=os.environ.get('AGENT_USAGE_UPDATE_PUBLIC_KEY')
 if feed or key:
