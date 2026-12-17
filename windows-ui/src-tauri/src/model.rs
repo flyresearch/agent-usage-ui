@@ -227,7 +227,7 @@ impl UsageSnapshot {
                 || !is_valid_label(&row.model)
                 || !matches!(
                     row.agent.as_str(),
-                    "codex" | "claude" | "agy" | "hermes" | "openclaw" | "workbuddy"
+                    "codex" | "claude" | "agy" | "hermes" | "openclaw" | "workbuddy" | "dsh"
                 )
             {
                 return Err("invalid_snapshot".to_string());
@@ -444,6 +444,22 @@ mod tests {
             parser_version: None,
             collector_version: None,
         }
+    }
+
+    #[test]
+    fn accepts_dsh_usage_and_rejects_unknown_agents() {
+        let row = serde_json::from_value(serde_json::json!({
+            "source_id": "dsh", "agent": "dsh", "model": "example-model",
+            "time_basis": "event_timestamp", "day": "2026-11-30", "hour": 9,
+            "tokens": {"input": 10, "cache_read": 0, "cache_write": 0, "output": 2, "reasoning": 1}
+        }))
+        .unwrap();
+        let mut snapshot = base_snapshot(row);
+        snapshot.sources[0].source_id = "dsh".into();
+        let data = serde_json::to_vec(&snapshot).unwrap();
+        assert_eq!(UsageSnapshot::decode_and_validate(&data).unwrap(), snapshot);
+        snapshot.rows[0].agent = "unexpected".into();
+        assert!(snapshot.validate().is_err());
     }
 
     #[test]

@@ -35,6 +35,7 @@ export function fmtAgentLabel(agent: string): string {
     hermes: "Hermes",
     openclaw: "OpenClaw",
     workbuddy: "WorkBuddy",
+    dsh: "DSH",
   };
   return map[agent] ?? agent;
 }
