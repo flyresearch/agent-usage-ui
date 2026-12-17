@@ -29,7 +29,7 @@ Read [`docs/knowledge/README.md`](docs/knowledge/README.md) for every task befor
 
 ## Authorization boundary
 
-A plan approval authorizes implementation, not integration. Do not push, merge, tag, publish, or release without a separate explicit user instruction. Do not modify a dirty main checkout. A local `.agent-local/` overlay may hold machine-specific instructions and is intentionally outside the public knowledge base.
+Unless the user opts out, commit verified task changes and push the project topic branch normally. Follow [the completion checks](docs/knowledge/workflow.md#authorization-gates) for each repository. Verify remote HEAD against the pushed commit and install only from clean committed sources. Force pushes, PRs, merges, tags, releases and remote deployments require separate explicit authorization. Do not modify a dirty main checkout. A local `.agent-local/` overlay may hold machine-specific instructions and is intentionally outside the public knowledge base.
 
 ## Handoff
 
