@@ -3,8 +3,8 @@
 The UI adapts the original Syrtis cost fields from normalized collector rows.
 The collector never contacts a pricing endpoint. The bundled catalog is
 `offline-ui/Sources/UsageCore/Resources/prices-v1.json`; each exact model entry
-carries its official source URL. Version `2026-12-13.standard-v11` contains 50
-reviewed model rates and five exact reference labels, in USD per million tokens.
+carries its official source URL. Version `2026-12-19.standard-v12` contains 51
+reviewed model rates and six exact reference labels, in USD per million tokens.
 
 This is current-directory repricing of known tokens, not historical actual
 spend, a subscription bill or provider-specific reseller pricing. The baseline
@@ -23,11 +23,13 @@ Rates were verified against official model pages and the following price pages:
 - [OpenAI pricing](https://developers.openai.com/api/docs/pricing), with individual model-page URLs retained in the catalog.
 - [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing).
 - The self-hosted `qwen3.8-27b-uncensored` uses the [TokenFlow capability rate](https://tokenflow.dev/capabilities) already used by the deployed macOS catalogs.
-- The catalog's `references` map lists exact model IDs and their base rates. Antigravity's `gemini-4-hydrogen-tiered-high` uses Gemini 4 Hydrogen as a reference estimate. The two pre-existing Opus effort labels also reference their respective base models. Each target must have a direct rate.
+- The catalog's `references` map lists exact model IDs and their base rates. Antigravity's `gemini-4-helium` references the official `gemini-helium` rate, and `gemini-4-hydrogen-tiered-high` uses Gemini 4 Hydrogen as a reference estimate. The two pre-existing Opus effort labels also reference their respective base models. Each target must have a direct rate.
 - [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing), paid tier.
   Gemini 3.6/3.8 Flash use the list price valid through 2026-12-31 and Gemini 4
   Argon and Carbon use the December 2026 standard rates. Gemini has no separate
-  cache-write price, so `cache_write` is null. `gemini-4-hydrogen` ($1.50 input,
+  cache-write price, so `cache_write` is null. `gemini-helium` ($1.50 input,
+  $0.075 cache read, $7.50 output/reasoning per 1M tokens, implicit caching only),
+  `gemini-4-hydrogen` ($1.50 input,
   $0.075 cache read, $7.50 output/reasoning per 1M tokens) and `gemini-4-neon`
   ($3.00 input, $0.15 cache read, $15.00 output/reasoning per 1M tokens) use the
   global standard paid-tier list rates. The agy label `gemini-4-argon-trial` is not listed

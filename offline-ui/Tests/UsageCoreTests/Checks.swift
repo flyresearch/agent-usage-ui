@@ -75,7 +75,7 @@ func decodeFleet(_ value:[String:Any]) throws ->FleetSnapshot {try FleetSnapshot
         }
         check("bundled_catalog_current_model_rates") {
             let catalog=try PriceCatalog.bundled()
-            try require(catalog.version=="2026-12-13.standard-v11")
+            try require(catalog.version=="2026-12-19.standard-v12")
             try require(catalog.rates["claude-fable-5-2"]?.input=="8" && catalog.rates["claude-fable-5-2"]?.cache_write=="10")
             try require(catalog.rates["gpt-6.1-terra"]?.input=="1" && catalog.rates["gpt-6.1-terra"]?.cache_read=="0.05")
             for (model, input, read, write, output) in [
@@ -94,7 +94,8 @@ func decodeFleet(_ value:[String:Any]) throws ->FleetSnapshot {try FleetSnapshot
             for (model, input, read, output) in [
                 ("gemini-4-carbon", "4", "0.2", "20"),
                 ("gemini-4-hydrogen", "1.5", "0.075", "7.5"),
-                ("gemini-4-neon", "3", "0.15", "15")
+                ("gemini-4-neon", "3", "0.15", "15"),
+                ("gemini-helium", "1.5", "0.075", "7.5")
             ] {
                 let rate = catalog.rates[model]
                 try require(rate?.input == input && rate?.cache_read == read && rate?.cache_write == nil)
@@ -118,6 +119,19 @@ func decodeFleet(_ value:[String:Any]) throws ->FleetSnapshot {try FleetSnapshot
                 let usage = try JSONDecoder().decode(UsageRow.self, from: JSONSerialization.data(withJSONObject: row))
                 try require(catalog.estimate(usage) == Decimal(string: expected))
                 try require(catalog.rate(for: alias + "-unknown") == nil)
+            }
+        }
+        check("helium_reference_price") {
+            let catalog = try PriceCatalog.bundled()
+            let model = "gemini-4-helium"
+            try require(catalog.references?[model] == "gemini-helium")
+            var row: [String: Any] = ["agent": "agy", "source_id": "sample", "time_basis": "event_timestamp"]
+            row["tokens"] = ["input": 10000, "cache_read": 2000, "cache_write": 0, "output": 3000, "reasoning": 1000]
+            for name in [model, "gemini-helium", "gemini-4-helium-unlisted"] {
+                row["model"] = name
+                let usage = try JSONDecoder().decode(UsageRow.self, from: JSONSerialization.data(withJSONObject: row))
+                let expected = name.hasSuffix("-unlisted") ? nil : Decimal(string: "0.04515")
+                try require(catalog.estimate(usage) == expected)
             }
         }
         check("hydrogen_reference_price") {
