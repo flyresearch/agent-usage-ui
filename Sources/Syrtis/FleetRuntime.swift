@@ -33,7 +33,7 @@ import TokenBarCore
         }
         let prices=store.snapshot()
         if priceIdentity != prices.identity {priceIdentity=prices.identity;revision=UUID()}
-        var labels=[prices.sequence==0 ? "内置" : "已签名 #"+String(prices.sequence),prices.catalog.version,
+        var labels=[prices.sequence==0 ? "内置" : "在线目录",prices.catalog.version,
                     Date(timeIntervalSince1970:Double(prices.issued)).formatted(date:.numeric,time:.omitted)]
         if prices.damaged {labels.append("缓存损坏，已回退")}
         if defaults.bool(forKey:"agentusage.priceFailure") {labels.append("更新失败")}

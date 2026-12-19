@@ -1,21 +1,12 @@
-import CryptoKit
 import Foundation
 
 public struct PriceChannel: Decodable, Sendable {
   public let url: URL
-  let key: Data
   let bundled_at: Int64
   let deadlines: [String: Int64]
   public static func bundled() throws -> Self {
     try JSONDecoder().decode(Self.self, from: PriceCatalog.resource("price-channel"))
   }
-}
-
-private struct PriceManifest: Decodable {
-  let schema: Int
-  let version, sha256: String
-  let sequence, issued, expires: Int64
-  let deadlines: [String: Int64]
 }
 
 public struct ActivePrices: Sendable {
@@ -27,28 +18,28 @@ public struct ActivePrices: Sendable {
 }
 
 private struct PriceEdition: Sendable {
-  let manifest: PriceManifest
   let catalog: PriceCatalog
+  let sequence, issued: Int64
+  let deadlines: [String: Int64]
 
   func active(now: Int64, damaged: Bool) -> ActivePrices {
-    let m = manifest
-    let rates = catalog.rates.filter { now < m.expires && now < (m.deadlines[$0.key] ?? .max) }
+    let rates = catalog.rates.filter { now < (deadlines[$0.key] ?? .max) }
     let refs = catalog.references?.filter {
-      now < (m.deadlines[$0.key] ?? .max) && rates[$0.value] != nil
+      now < (deadlines[$0.key] ?? .max) && rates[$0.value] != nil
     }
     let filtered = PriceCatalog(
       schema_version: catalog.schema_version, version: catalog.version,
       currency: catalog.currency, basis: catalog.basis, references: refs, rates: rates)
     return ActivePrices(
-      catalog: filtered, sequence: m.sequence, issued: m.issued,
-      stale: now - m.issued >= 7 * 86400, damaged: damaged,
+      catalog: filtered, sequence: sequence, issued: issued,
+      stale: now - issued >= 7 * 86400, damaged: damaged,
       expired: catalog.rates.count - rates.count + (catalog.references?.count ?? 0)
         - (refs?.count ?? 0))
   }
 }
 
-/// Each file is a complete signed edition. Its sequence remains a rollback floor
-/// even if a later disk error makes that edition unreadable.
+/// Fetches `prices-v1.json` over HTTPS with strict schema and size checks.
+/// Prefers the bundled catalog whenever it is newer than the cached copy.
 public final class PriceStore: @unchecked Sendable {
   public static let limit = 512 * 1024
   public static let shared: PriceStore? = try? PriceStore(
@@ -58,8 +49,28 @@ public final class PriceStore: @unchecked Sendable {
   private let root: URL
   private let lock = NSLock()
   private var current: PriceEdition
-  private var floor: Int64 = 0
   private var damaged = false
+
+  private static func catalogOrder(_ version: String) -> (String, Int)? {
+    let pattern = "^([0-9]{4}-[0-9]{2}-[0-9]{2})\\..*-v([0-9]+)$"
+    guard let regex = try? NSRegularExpression(pattern: pattern),
+      let match = regex.firstMatch(
+        in: version, range: NSRange(version.startIndex..., in: version)),
+      let dateRange = Range(match.range(at: 1), in: version),
+      let revRange = Range(match.range(at: 2), in: version),
+      let rev = Int(version[revRange])
+    else { return nil }
+    return (String(version[dateRange]), rev)
+  }
+
+  public static func isOlder(_ lhs: String, than rhs: String) -> Bool {
+    if let a = catalogOrder(lhs), let b = catalogOrder(rhs) {
+      return a.0 != b.0 ? a.0 < b.0 : a.1 < b.1
+    }
+    return false
+  }
+
+  private var cacheFile: URL { root.appendingPathComponent("prices-v1.json") }
 
   public init(
     root: URL, channel: PriceChannel, bundled: PriceCatalog,
@@ -68,56 +79,23 @@ public final class PriceStore: @unchecked Sendable {
     self.root = root
     self.channel = channel
     current = PriceEdition(
-      manifest: PriceManifest(
-        schema: 1, version: bundled.version, sha256: "",
-        sequence: 0, issued: channel.bundled_at, expires: .max, deadlines: channel.deadlines),
-      catalog: bundled)
-    let files = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
-    let ids = files.compactMap { $0.hasSuffix(".aup") ? Int64($0.dropLast(4)) : nil }.filter {
-      $0 > 0
-    }.sorted(by: >)
-    floor = ids.first ?? 0
-    for id in ids {
-      let url = path(id)
-      guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-        size <= Self.limit,
-        let data = try? Data(contentsOf: url), let edition = try? verify(data, now: now),
-        edition.manifest.sequence == id
-      else {
-        damaged = true
-        continue
-      }
-      if edition.manifest.issued >= channel.bundled_at {
-        current = edition
-      }
-      break
+      catalog: bundled, sequence: 0, issued: channel.bundled_at, deadlines: channel.deadlines)
+    let file = root.appendingPathComponent("prices-v1.json")
+    guard FileManager.default.fileExists(atPath: file.path) else { return }
+    guard let attrs = try? FileManager.default.attributesOfItem(atPath: file.path),
+      let size = attrs[.size] as? Int, size > 0, size <= Self.limit,
+      let data = try? Data(contentsOf: file),
+      let catalog = try? PriceCatalog.decode(data)
+    else {
+      damaged = true
+      return
     }
-  }
-
-  private func path(_ id: Int64) -> URL { root.appendingPathComponent("\(id).aup") }
-  private func verify(_ data: Data, now: Int64) throws -> PriceEdition {
-    guard data.count > 64, data.count <= Self.limit else { throw UsageError.invalidSnapshot }
-    let body = data.dropFirst(64)
-    let key = try Curve25519.Signing.PublicKey(rawRepresentation: channel.key)
-    guard key.isValidSignature(data.prefix(64), for: body), let split = body.firstIndex(of: 10)
-    else { throw UsageError.invalidSnapshot }
-    let meta = Data(body[..<split])
-    let raw = Data(body[body.index(after: split)...])
-    // Signed packets use compact ASCII JSON. Re-encoding rejects duplicate keys.
-    for part in [meta, raw] {
-      guard part.allSatisfy({ $0 < 128 }),
-        try JSONSerialization.data(
-          withJSONObject: JSONSerialization.jsonObject(with: part),
-          options: [.sortedKeys, .withoutEscapingSlashes]) == part
-      else { throw UsageError.invalidSnapshot }
+    if !Self.isOlder(catalog.version, than: bundled.version) {
+      let modified = (attrs[.modificationDate] as? Date).map { Int64($0.timeIntervalSince1970) }
+      let issued = min(modified ?? now, now)
+      current = PriceEdition(
+        catalog: catalog, sequence: 1, issued: issued, deadlines: channel.deadlines)
     }
-    let m = try JSONDecoder().decode(PriceManifest.self, from: meta)
-    let catalog = try PriceCatalog.decode(raw)
-    guard m.schema == 1, m.sequence > 0, m.issued > 0, m.issued <= now + 300, m.expires > m.issued,
-      m.expires - m.issued <= 45 * 86400, m.version == catalog.version,
-      m.sha256 == SHA256.hash(data: raw).map({ String(format: "%02x", $0) }).joined()
-    else { throw UsageError.invalidSnapshot }
-    return PriceEdition(manifest: m, catalog: catalog)
   }
 
   public func snapshot(now: Int64 = Int64(Date().timeIntervalSince1970)) -> ActivePrices {
@@ -125,26 +103,17 @@ public final class PriceStore: @unchecked Sendable {
   }
 
   public func install(_ data: Data, now: Int64 = Int64(Date().timeIntervalSince1970)) throws {
-    let next = try verify(data, now: now)
+    guard !data.isEmpty, data.count <= Self.limit else { throw UsageError.invalidSnapshot }
+    let catalog = try PriceCatalog.decode(data)
     try lock.withLock {
-      let id = next.manifest.sequence
-      guard next.manifest.expires > now, id >= floor else { throw UsageError.invalidSnapshot }
-      if id == floor && current.manifest.sequence == id {
-        guard try Data(contentsOf: path(id)) == data else { throw UsageError.invalidSnapshot }
-        return
+      if Self.isOlder(catalog.version, than: current.catalog.version) {
+        throw UsageError.invalidSnapshot
       }
-      guard id > floor else { throw UsageError.invalidSnapshot }
       try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-      try data.write(to: path(id), options: .atomic)
-      let previous = current.manifest.sequence
-      floor = id
+      try data.write(to: cacheFile, options: .atomic)
       damaged = false
-      current = next
-      for name in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [] {
-        if name.hasSuffix(".aup"), let old = Int64(name.dropLast(4)), old < id, old != previous {
-          try? FileManager.default.removeItem(at: path(old))
-        }
-      }
+      current = PriceEdition(
+        catalog: catalog, sequence: 1, issued: now, deadlines: channel.deadlines)
     }
   }
 
@@ -157,6 +126,7 @@ public final class PriceStore: @unchecked Sendable {
       completionHandler(nil)
     }
   }
+
   public func refresh() async throws {
     guard channel.url.scheme == "https" else { throw UsageError.invalidSnapshot }
     let config = URLSessionConfiguration.ephemeral
