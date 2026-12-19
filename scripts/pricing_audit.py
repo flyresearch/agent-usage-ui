@@ -37,9 +37,9 @@ REVIEW = {
     "openai": ("gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"),
     "claude": ("claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5"),
     "google": (
-        "gemini-4-argon",
         "gemini-4-carbon",
         "gemini-4-neon",
+        "gemini-helium",
         "gemini-4-hydrogen",
     ),
 }
@@ -150,33 +150,61 @@ def aggregate(key, data):
     return out
 
 
+def _row_cells(row_html):
+    return [
+        " ".join(html.unescape(re.sub("<[^>]*>", " ", c)).split())
+        for c in re.findall(r"<t[hd]\b[^>]*>(.*?)</t[hd]>", row_html, re.S)
+    ]
+
+
+def _first_usd(cell):
+    match = re.match(r"^\$([0-9]+(?:\.[0-9]+)?)\b", cell.strip())
+    return "$" + match.group(1) if match else None
+
+
+def _parse_google_standard_table(section):
+    match = re.search(r"\nStandard\s*\n\s*<table\b[^>]*>(.*?)</table>", section, re.S)
+    if not match:
+        return None
+    rows_html = re.findall(r"<tr\b[^>]*>(.*?)</tr>", match.group(1), re.S)
+    table_rows = [_row_cells(r) for r in rows_html]
+    if not table_rows or table_rows[0][:3] != [
+        "Feature",
+        "Free Tier",
+        "Paid Tier, per 1M tokens in USD",
+    ]:
+        return None
+    by_feature = {
+        r[0]: r[2] for r in table_rows[1:] if len(r) >= 3
+    }
+    inp = _first_usd(by_feature.get("Input price", ""))
+    out = _first_usd(by_feature.get("Output price (including thinking tokens)", ""))
+    cache_read = _first_usd(by_feature.get("Context caching price", ""))
+    if inp is None or out is None or cache_read is None:
+        return None
+    return (inp, cache_read, None, out)
+
+
 def official(key, text):
     # Fail closed on header, tier, column or row changes. No fuzzy model mapping.
+    rows = []
     if key == "google":
-        rows = []
-        for m in REVIEW[key]:
-            parts = text.split('id="' + m + '"')
-            require(len(parts) == 2)
-            section = parts[1].split("\n## ")[0]
-            standard = section.split('title="Standard"')
-            require(len(standard) == 2)
-            cells = [
-                s.strip()[2:].strip()
-                for s in standard[1].split("{% /table %}")[0].splitlines()
-                if s.strip().startswith("* ")
-            ]
-            require(
-                cells[:3] == ["Feature", "Free Tier", "Paid Tier, per 1M tokens in USD"]
-            )
-            require(
-                cells[3:12:3]
-                == [
-                    "Input price",
-                    "Output price (including thinking tokens)",
-                    "Context caching price",
-                ]
-            )
-            rows.append((m, cells[5], cells[11], None, cells[8]))
+        headings = list(re.finditer(r"^##\s+.+?\{#([a-zA-Z0-9._-]+)\}\s*$", text, re.M))
+        sections = {}
+        for idx, m in enumerate(headings):
+            model_id = m.group(1)
+            end = headings[idx + 1].start() if idx + 1 < len(headings) else len(text)
+            if model_id.startswith("gemini-"):
+                require(model_id not in sections)
+                sections[model_id] = text[m.end() : end]
+        required = set(REVIEW[key])
+        require(required <= sections.keys())
+        for model_id, section in sections.items():
+            parsed = _parse_google_standard_table(section)
+            if parsed is None:
+                require(model_id not in required)
+                continue
+            rows.append((model_id, *parsed))
     else:
         if key == "openai":
             blocks = html.unescape(text).split(
@@ -196,7 +224,6 @@ def official(key, text):
             " ".join(html.unescape(re.sub("<[^>]*>", " ", s)).split())
             for s in re.findall(r"<tr\b[^>]*>(.*?)</tr>", table, re.S)
         ]
-        rows = []
         if key == "openai":
             require(
                 lines[:2]
@@ -205,9 +232,18 @@ def official(key, text):
                     "Model Input Output Cached input 30m write 12h write",
                 ]
             )
+            row_re = re.compile(
+                rf"^({LABEL})\s+"
+                r"Short (\$[0-9.]+) Long \$[0-9.]+\s+"
+                r"Short (\$[0-9.]+) Long \$[0-9.]+\s+"
+                r"Short (\$[0-9.]+) Long \$[0-9.]+\s+"
+                r"Short (\$[0-9.]+) Long \$[0-9.]+\s+"
+                r"Short \$[0-9.]+ Long \$[0-9.]+$"
+            )
             for line in lines[2:]:
-                m, i, o, r, w, _long = line.split()
-                require(re.fullmatch(LABEL, m))
+                match = row_re.fullmatch(line)
+                require(match is not None)
+                m, i, o, r, w = match.groups()
                 rows.append((m, i, r, w, o))
         else:
             require(

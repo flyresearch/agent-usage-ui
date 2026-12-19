@@ -28,9 +28,22 @@ jobs:
           report = json.load(open(sys.argv[1]))
           print("## Public reference prices")
           for name, source in report["sources"].items():
-              print("-",name,source.get("counts","failed"))
-          print("\nCandidate changes", sorted(report["changes"]))
-          print("\nReview due", report["review_due"])
-          print("\nCross-source differences",len(report["field_conflicts"]))
+              if "error" in source:
+                  print("-", name, "FAILED:", source["error"])
+              else:
+                  print("-", name, source.get("counts", {}))
+          for name in ("openai", "claude", "google"):
+              models = report["sources"].get(name, {}).get("models", {})
+              new = sorted(m for m, info in models.items() if info["status"] == "new")
+              changed = sorted(m for m, info in models.items() if info["status"] == "changed")
+              if new or changed:
+                  print(f"\n### Official discoveries ({name})")
+                  if new:
+                      print("- New:", ", ".join(new))
+                  if changed:
+                      print("- Changed:", ", ".join(changed))
+          print("\nCandidate changes:", sorted(report["changes"]))
+          print("\nReview due:", report["review_due"])
+          print("\nCross-source differences:", len(report["field_conflicts"]))
           PY
           exit "$failed"

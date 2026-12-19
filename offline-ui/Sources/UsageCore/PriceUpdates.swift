@@ -59,6 +59,7 @@ public final class PriceStore: @unchecked Sendable {
   private let lock = NSLock()
   private var current: PriceEdition
   private var floor: Int64 = 0
+  private var damaged = false
 
   public init(
     root: URL, channel: PriceChannel, bundled: PriceCatalog,
@@ -82,8 +83,13 @@ public final class PriceStore: @unchecked Sendable {
         size <= Self.limit,
         let data = try? Data(contentsOf: url), let edition = try? verify(data, now: now),
         edition.manifest.sequence == id
-      else { continue }
-      current = edition
+      else {
+        damaged = true
+        continue
+      }
+      if edition.manifest.issued >= channel.bundled_at {
+        current = edition
+      }
       break
     }
   }
@@ -115,7 +121,7 @@ public final class PriceStore: @unchecked Sendable {
   }
 
   public func snapshot(now: Int64 = Int64(Date().timeIntervalSince1970)) -> ActivePrices {
-    lock.withLock { current.active(now: now, damaged: floor > current.manifest.sequence) }
+    lock.withLock { current.active(now: now, damaged: damaged) }
   }
 
   public func install(_ data: Data, now: Int64 = Int64(Date().timeIntervalSince1970)) throws {
@@ -132,6 +138,7 @@ public final class PriceStore: @unchecked Sendable {
       try data.write(to: path(id), options: .atomic)
       let previous = current.manifest.sequence
       floor = id
+      damaged = false
       current = next
       for name in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [] {
         if name.hasSuffix(".aup"), let old = Int64(name.dropLast(4)), old < id, old != previous {

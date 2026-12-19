@@ -202,6 +202,14 @@
       "reasoning": "15",
       "source": "https://ai.google.dev/gemini-api/docs/pricing"
     },
+    "gemini-helium": {
+      "cache_read": "0.075",
+      "cache_write": null,
+      "input": "1.5",
+      "output": "7.5",
+      "reasoning": "7.5",
+      "source": "https://ai.google.dev/gemini-api/docs/pricing"
+    },
     "gpt-5": {
       "cache_read": "0.125",
       "cache_write": null,
@@ -406,10 +414,11 @@
   "references": {
     "claude-opus-4-6-thinking": "claude-opus-4-6",
     "claude-opus-5-5-medium": "claude-opus-5-5",
+    "gemini-4-helium": "gemini-helium",
     "gemini-4-hydrogen-tiered-high": "gemini-4-hydrogen",
     "qwen3.8-27b-direct": "qwen3.8-27b",
     "qwen4-35b-a3b-direct": "qwen4-35b-a3b"
   },
   "schema_version": 1,
-  "version": "2026-12-13.standard-v11"
+  "version": "2026-12-19.standard-v12"
 }

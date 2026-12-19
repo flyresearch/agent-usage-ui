@@ -34,6 +34,7 @@ pub struct Store {
     pub channel: Channel,
     current: Edition,
     floor: i64,
+    damaged: bool,
     pub failed: bool,
 }
 
@@ -108,36 +109,48 @@ impl Store {
     fn load(root: PathBuf, channel: Channel, now: i64) -> Self {
         let ids = cached(&root);
         let floor = ids.first().copied().unwrap_or(0);
+        let bundled = || {
+            let catalog = PriceCatalog::bundled().expect("bundled prices");
+            Edition {
+                meta: Manifest {
+                    schema: 1,
+                    version: catalog.version.clone(),
+                    sequence: 0,
+                    issued: channel.bundled_at,
+                    expires: i64::MAX,
+                    sha256: String::new(),
+                    deadlines: channel.deadlines.clone(),
+                },
+                catalog,
+            }
+        };
+        let mut damaged = false;
         let current = ids
             .into_iter()
             .find_map(|id| {
                 let path = root.join(format!("{id}.aup"));
                 if fs::metadata(&path).ok()?.len() > LIMIT as u64 {
+                    damaged = true;
                     return None;
                 }
-                let edition = verify(&fs::read(path).ok()?, &channel, now)?;
-                (edition.meta.sequence == id).then_some(edition)
+                let Some(edition) = fs::read(path)
+                    .ok()
+                    .and_then(|bytes| verify(&bytes, &channel, now))
+                    .filter(|edition| edition.meta.sequence == id)
+                else {
+                    damaged = true;
+                    return None;
+                };
+                Some(edition)
             })
-            .unwrap_or_else(|| {
-                let catalog = PriceCatalog::bundled().expect("bundled prices");
-                Edition {
-                    meta: Manifest {
-                        schema: 1,
-                        version: catalog.version.clone(),
-                        sequence: 0,
-                        issued: channel.bundled_at,
-                        expires: i64::MAX,
-                        sha256: String::new(),
-                        deadlines: channel.deadlines.clone(),
-                    },
-                    catalog,
-                }
-            });
+            .filter(|edition| edition.meta.issued >= channel.bundled_at)
+            .unwrap_or_else(bundled);
         Self {
             root,
             channel,
             current,
             floor,
+            damaged,
             failed: false,
         }
     }
@@ -164,7 +177,7 @@ impl Store {
         if meta.sequence == 0 {
             status.push_str(" · bundled")
         }
-        if self.floor > meta.sequence {
+        if self.damaged {
             status.push_str(" · cache damaged")
         }
         if self.failed {
@@ -202,6 +215,7 @@ impl Store {
         fs::rename(tmp, path).map_err(|_| ())?;
         let previous = self.current.meta.sequence;
         self.floor = id;
+        self.damaged = false;
         self.current = next;
         for old in cached(&self.root) {
             if old < id && old != previous {
