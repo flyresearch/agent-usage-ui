@@ -1,101 +1,57 @@
 use crate::pricing::PriceCatalog;
-use base64::Engine;
-use ring::{digest, signature};
 use serde::Deserialize;
 use std::{collections::BTreeMap, fs, io::Read, path::PathBuf, time::Duration};
 
 const CHANNEL: &str =
     include_str!("../../../offline-ui/Sources/UsageCore/Resources/price-channel.json");
 const LIMIT: usize = 512 * 1024;
+const CACHE_NAME: &str = "prices-v1.json";
 
 #[derive(Deserialize)]
 pub struct Channel {
     pub url: String,
-    key: String,
     bundled_at: i64,
     deadlines: BTreeMap<String, i64>,
 }
-#[derive(Deserialize)]
-struct Manifest {
-    schema: u32,
-    version: String,
+
+struct Edition {
+    catalog: PriceCatalog,
     sequence: i64,
     issued: i64,
-    expires: i64,
-    sha256: String,
-    deadlines: BTreeMap<String, i64>,
 }
-struct Edition {
-    meta: Manifest,
-    catalog: PriceCatalog,
-}
+
 pub struct Store {
     root: PathBuf,
     pub channel: Channel,
     current: Edition,
-    floor: i64,
     damaged: bool,
     pub failed: bool,
 }
 
-fn verify(bytes: &[u8], channel: &Channel, now: i64) -> Option<Edition> {
-    if bytes.len() <= 64 || bytes.len() > LIMIT {
-        return None;
-    }
-    let (sig, body) = bytes.split_at(64);
-    let key = base64::engine::general_purpose::STANDARD
-        .decode(&channel.key)
-        .ok()?;
-    signature::UnparsedPublicKey::new(&signature::ED25519, key)
-        .verify(body, sig)
-        .ok()?;
-    let (header, raw) = std::str::from_utf8(body).ok()?.split_once('\n')?;
-    for part in [header, raw] {
-        let mut value: serde_json::Value = serde_json::from_str(part).ok()?;
-        value.sort_all_objects();
-        if !part.is_ascii() || serde_json::to_string(&value).ok()? != part {
-            return None;
-        }
-    }
-    let meta: Manifest = serde_json::from_str(header).ok()?;
-    let catalog = PriceCatalog::decode(raw).ok()?;
-    let hash: String = digest::digest(&digest::SHA256, raw.as_bytes())
-        .as_ref()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    if meta.schema != 1
-        || meta.sequence <= 0
-        || meta.issued <= 0
-        || meta.issued > now + 300
-        || meta.expires <= meta.issued
-        || meta.expires - meta.issued > 45 * 86400
-        || meta.version != catalog.version
-        || meta.sha256 != hash
+fn catalog_order(version: &str) -> Option<(&str, u64)> {
+    let (date, rest) = version.split_once('.')?;
+    if date.len() != 10
+        || !date
+            .bytes()
+            .enumerate()
+            .all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() })
     {
         return None;
     }
-    Some(Edition { meta, catalog })
+    let rev = rest.rsplit_once("-v")?.1.parse::<u64>().ok()?;
+    Some((date, rev))
 }
 
-fn cached(root: &std::path::Path) -> Vec<i64> {
-    let mut ids: Vec<i64> = fs::read_dir(root)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let name = e.file_name();
-            let id = name.to_str()?.strip_suffix(".aup")?.parse::<i64>().ok()?;
-            (id > 0).then_some(id)
-        })
-        .collect();
-    ids.sort_unstable_by(|a, b| b.cmp(a));
-    ids
+fn is_older(lhs: &str, rhs: &str) -> bool {
+    match (catalog_order(lhs), catalog_order(rhs)) {
+        (Some((ld, lr)), Some((rd, rr))) => (ld, lr) < (rd, rr),
+        _ => false,
+    }
 }
 
 impl Store {
     pub fn sequence(&self) -> i64 {
-        self.current.meta.sequence
+        self.current.sequence
     }
 
     pub fn bundled() -> Self {
@@ -106,76 +62,74 @@ impl Store {
             chrono::Utc::now().timestamp(),
         )
     }
+
     fn load(root: PathBuf, channel: Channel, now: i64) -> Self {
-        let ids = cached(&root);
-        let floor = ids.first().copied().unwrap_or(0);
-        let bundled = || {
-            let catalog = PriceCatalog::bundled().expect("bundled prices");
-            Edition {
-                meta: Manifest {
-                    schema: 1,
-                    version: catalog.version.clone(),
-                    sequence: 0,
-                    issued: channel.bundled_at,
-                    expires: i64::MAX,
-                    sha256: String::new(),
-                    deadlines: channel.deadlines.clone(),
-                },
-                catalog,
-            }
+        let bundled = PriceCatalog::bundled().expect("bundled prices");
+        let mut current = Edition {
+            catalog: bundled,
+            sequence: 0,
+            issued: channel.bundled_at,
         };
         let mut damaged = false;
-        let current = ids
-            .into_iter()
-            .find_map(|id| {
-                let path = root.join(format!("{id}.aup"));
-                if fs::metadata(&path).ok()?.len() > LIMIT as u64 {
-                    damaged = true;
-                    return None;
+        let path = root.join(CACHE_NAME);
+        if path.exists() {
+            let loaded = fs::metadata(&path)
+                .ok()
+                .filter(|m| m.len() > 0 && m.len() <= LIMIT as u64)
+                .and_then(|meta| {
+                    let text = fs::read_to_string(&path).ok()?;
+                    let catalog = PriceCatalog::decode(&text).ok()?;
+                    let modified = meta
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_secs() as i64)
+                        .unwrap_or(now)
+                        .min(now);
+                    Some((catalog, modified))
+                });
+            match loaded {
+                Some((catalog, modified)) => {
+                    if !is_older(&catalog.version, &current.catalog.version) {
+                        current = Edition {
+                            catalog,
+                            sequence: 1,
+                            issued: modified,
+                        };
+                    }
                 }
-                let Some(edition) = fs::read(path)
-                    .ok()
-                    .and_then(|bytes| verify(&bytes, &channel, now))
-                    .filter(|edition| edition.meta.sequence == id)
-                else {
-                    damaged = true;
-                    return None;
-                };
-                Some(edition)
-            })
-            .filter(|edition| edition.meta.issued >= channel.bundled_at)
-            .unwrap_or_else(bundled);
+                None => damaged = true,
+            }
+        }
         Self {
             root,
             channel,
             current,
-            floor,
             damaged,
             failed: false,
         }
     }
 
     pub fn snapshot(&self, now: i64) -> (PriceCatalog, String) {
-        let meta = &self.current.meta;
         let mut catalog = self.current.catalog.clone();
         let count = catalog.rates.len() + catalog.references.len();
-        let valid =
-            |name: &String| now < meta.expires && meta.deadlines.get(name).is_none_or(|d| now < *d);
+        let valid = |name: &String| self.channel.deadlines.get(name).is_none_or(|d| now < *d);
         catalog.rates.retain(|k, _| valid(k));
         catalog
             .references
             .retain(|k, v| valid(k) && catalog.rates.contains_key(v));
         let expired = count - catalog.rates.len() - catalog.references.len();
         let mut status = format!(
-            "{} · #{} · {}",
+            "{} · {}",
             catalog.version,
-            meta.sequence,
-            chrono::DateTime::from_timestamp(meta.issued, 0)
+            chrono::DateTime::from_timestamp(self.current.issued, 0)
                 .unwrap()
                 .date_naive()
         );
-        if meta.sequence == 0 {
+        if self.current.sequence == 0 {
             status.push_str(" · bundled")
+        } else {
+            status.push_str(" · remote")
         }
         if self.damaged {
             status.push_str(" · cache damaged")
@@ -183,7 +137,7 @@ impl Store {
         if self.failed {
             status.push_str(" · update failed")
         }
-        if now - meta.issued >= 7 * 86400 {
+        if now - self.current.issued >= 7 * 86400 {
             status.push_str(" · stale")
         }
         if expired > 0 {
@@ -196,98 +150,120 @@ impl Store {
     }
 
     pub fn install(&mut self, bytes: &[u8], now: i64) -> Result<(), ()> {
-        let next = verify(bytes, &self.channel, now).ok_or(())?;
-        let id = next.meta.sequence;
-        let path = self.root.join(format!("{id}.aup"));
-        if next.meta.expires <= now || id < self.floor {
+        if bytes.is_empty() || bytes.len() > LIMIT {
             return Err(());
         }
-        if id == self.floor {
-            return if id == self.current.meta.sequence && fs::read(path).map_err(|_| ())? == bytes {
-                Ok(())
-            } else {
-                Err(())
-            };
+        let text = std::str::from_utf8(bytes).map_err(|_| ())?;
+        let catalog = PriceCatalog::decode(text).map_err(|_| ())?;
+        if is_older(&catalog.version, &self.current.catalog.version) {
+            return Err(());
         }
         fs::create_dir_all(&self.root).map_err(|_| ())?;
-        let tmp = path.with_extension("tmp");
+        let tmp = self.root.join(".prices-v1.json.tmp");
         fs::write(&tmp, bytes).map_err(|_| ())?;
-        fs::rename(tmp, path).map_err(|_| ())?;
-        let previous = self.current.meta.sequence;
-        self.floor = id;
+        fs::rename(&tmp, self.root.join(CACHE_NAME)).map_err(|_| {
+            let _ = fs::remove_file(&tmp);
+        })?;
         self.damaged = false;
-        self.current = next;
-        for old in cached(&self.root) {
-            if old < id && old != previous {
-                let _ = fs::remove_file(self.root.join(format!("{old}.aup")));
-            }
-        }
+        self.current = Edition {
+            catalog,
+            sequence: 1,
+            issued: now,
+        };
         Ok(())
     }
 }
 
 pub fn download(url: &str) -> Result<Vec<u8>, ()> {
-    let client = reqwest::blocking::Client::builder()
-        .https_only(true)
+    if !url.starts_with("https://") {
+        return Err(());
+    }
+    let response = reqwest::blocking::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(20))
         .build()
+        .map_err(|_| ())?
+        .get(url)
+        .send()
         .map_err(|_| ())?;
-    let response = client.get(url).send().map_err(|_| ())?;
-    if response.status() != 200 {
+    if !response.status().is_success() || response.content_length().is_some_and(|n| n > LIMIT as u64)
+    {
         return Err(());
     }
-    let mut data = vec![];
+    let mut bytes = Vec::new();
     response
-        .take((LIMIT + 1) as u64)
-        .read_to_end(&mut data)
+        .take(LIMIT as u64 + 1)
+        .read_to_end(&mut bytes)
         .map_err(|_| ())?;
-    if data.len() > LIMIT {
-        return Err(());
-    }
-    Ok(data)
+    (bytes.len() <= LIMIT).then_some(bytes).ok_or(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
-    #[ignore = "run scripts/check_price_channel.py with ephemeral signed fixtures"]
-    fn signed_price_channel() {
-        let root = PathBuf::from(std::env::var_os("PRICE_FIXTURES").unwrap());
-        let load = || {
-            Store::load(
-                root.join("rust"),
-                serde_json::from_slice(&fs::read(root.join("channel.json")).unwrap()).unwrap(),
-                1800000000,
-            )
+    fn https_catalog_cache_and_downgrade_guard() {
+        let root = std::env::temp_dir().join(format!(
+            "agent-usage-price-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let channel = Channel {
+            url: "https://example.invalid/prices-v1.json".into(),
+            bundled_at: 1797638400,
+            deadlines: BTreeMap::new(),
         };
-        let read = |name: &str| fs::read(root.join(name)).unwrap();
-        let now = 1800000000;
-        let mut store = load();
-        assert_eq!(store.current.meta.sequence, 0);
-        for bad in ["tamper", "duplicate", "expired", "hash", "schema", "future"] {
-            assert!(store.install(&read(bad), now).is_err(), "{bad}");
-        }
-        store.install(&read("one"), now).unwrap();
-        store.install(&read("one"), now).unwrap();
-        assert_eq!(load().current.meta.sequence, 1);
-        assert!(store.snapshot(now).0.rates.contains_key("gpt-6.3-astra"));
-        assert!(!store
-            .snapshot(now + 50)
-            .0
-            .rates
-            .contains_key("gpt-6.3-astra"));
-        assert!(store.snapshot(now + 100).0.rates.is_empty());
-        store.install(&read("two"), now).unwrap();
-        assert!(store.install(&read("one"), now).is_err());
-        assert!(store.install(&read("tamper"), now).is_err());
-        assert_eq!(load().current.meta.sequence, 2);
-        fs::write(root.join("rust/2.aup"), b"bad").unwrap();
-        let mut recovered = load();
-        assert_eq!(recovered.current.meta.sequence, 1);
-        assert!(recovered.install(&read("one"), now).is_err());
-        recovered.install(&read("three"), now).unwrap();
-        assert_eq!(load().current.meta.sequence, 3);
+        let mut store = Store::load(root.clone(), channel, 1797638400);
+        assert_eq!(store.sequence(), 0);
+        assert!(store.install(b"not json", 1797638400).is_err());
+
+        let mut value: serde_json::Value =
+            serde_json::from_str(include_str!(
+                "../../../offline-ui/Sources/UsageCore/Resources/prices-v1.json"
+            ))
+            .unwrap();
+        value["version"] = "2026-12-01.standard-v1".into();
+        let older = serde_json::to_vec(&value).unwrap();
+        assert!(store.install(&older, 1797638400).is_err());
+
+        value["version"] = "2026-12-20.standard-v1".into();
+        let newer = serde_json::to_vec(&value).unwrap();
+        assert!(store.install(&newer, 1797724800).is_ok());
+        assert_eq!(store.sequence(), 1);
+        assert!(store.install(&older, 1797724800).is_err());
+
+        let reloaded = Store::load(
+            root.clone(),
+            Channel {
+                url: "https://example.invalid/prices-v1.json".into(),
+                bundled_at: 1797638400,
+                deadlines: BTreeMap::new(),
+            },
+            1797724800,
+        );
+        assert_eq!(reloaded.sequence(), 1);
+        assert_eq!(reloaded.snapshot(1797724800).0.version, "2026-12-20.standard-v1");
+
+        fs::write(root.join(CACHE_NAME), b"corrupt").unwrap();
+        let damaged = Store::load(
+            root.clone(),
+            Channel {
+                url: "https://example.invalid/prices-v1.json".into(),
+                bundled_at: 1797638400,
+                deadlines: BTreeMap::new(),
+            },
+            1797724800,
+        );
+        assert_eq!(damaged.sequence(), 0);
+        assert!(damaged.damaged);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn version_ordering_handles_multidigit_revisions() {
+        assert!(is_older("2026-12-19.standard-v9", "2026-12-19.standard-v12"));
+        assert!(is_older("2026-12-13.standard-v99", "2026-12-19.standard-v1"));
+        assert!(!is_older("2026-12-19.standard-v12", "2026-12-19.standard-v12"));
     }
 }

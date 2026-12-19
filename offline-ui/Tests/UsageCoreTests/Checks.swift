@@ -121,6 +121,30 @@ func decodeFleet(_ value:[String:Any]) throws ->FleetSnapshot {try FleetSnapshot
                 try require(catalog.rate(for: alias + "-unknown") == nil)
             }
         }
+        check("https_price_catalog_cache_and_downgrade_guard") {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let channel = try PriceChannel.bundled()
+            let bundled = try PriceCatalog.bundled()
+            let store = PriceStore(root: root, channel: channel, bundled: bundled, now: 1797638400)
+            try require(store.snapshot(now: 1797638400).sequence == 0)
+            try rejects { try store.install(Data("bad".utf8), now: 1797638400) }
+            var olderObj = try JSONSerialization.jsonObject(with: try Data(contentsOf: URL(fileURLWithPath: "Sources/UsageCore/Resources/prices-v1.json"))) as! [String: Any]
+            olderObj["version"] = "2026-12-01.standard-v1"
+            let older = try JSONSerialization.data(withJSONObject: olderObj)
+            try rejects { try store.install(older, now: 1797638400) }
+            olderObj["version"] = "2026-12-20.standard-v1"
+            let newer = try JSONSerialization.data(withJSONObject: olderObj)
+            try store.install(newer, now: 1797724800)
+            try require(store.snapshot(now: 1797724800).sequence == 1)
+            try rejects { try store.install(older, now: 1797724800) }
+            let reloaded = PriceStore(root: root, channel: channel, bundled: bundled, now: 1797724800)
+            try require(reloaded.snapshot(now: 1797724800).catalog.version == "2026-12-20.standard-v1")
+            try Data("corrupt".utf8).write(to: root.appendingPathComponent("prices-v1.json"))
+            let damaged = PriceStore(root: root, channel: channel, bundled: bundled, now: 1797724800)
+            try require(damaged.snapshot(now: 1797724800).sequence == 0 && damaged.snapshot(now: 1797724800).damaged)
+            try require(PriceStore.isOlder("2026-12-19.standard-v9", than: "2026-12-19.standard-v12"))
+        }
         check("helium_reference_price") {
             let catalog = try PriceCatalog.bundled()
             let model = "gemini-4-helium"
