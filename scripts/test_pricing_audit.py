@@ -19,21 +19,19 @@ def table(lines):
     return "<table>" + "".join("<tr>" + line + "</tr>" for line in lines) + "</table>"
 
 
-def google(m):
-    return f"""id="{m}" title="Standard"
-* Feature
-* Free Tier
-* Paid Tier, per 1M tokens in USD
-* Input price
-* free
-* $4
-* Output price (including thinking tokens)
-* free
-* $20
-* Context caching price
-* free
-* $0.2
-{{% /table %}}
+def google(m, title="Gemini Fixture", inp="$4", out="$20", cache="$0.2"):
+    return f"""## {title} {{#{m}}}
+
+Standard
+
+<table>
+<thead><tr><th>Feature</th><th>Free Tier</th><th>Paid Tier, per 1M tokens in USD</th></tr></thead>
+<tbody>
+<tr><th>Input price</th><th>Free of charge</th><th>{inp}</th></tr>
+<tr><td>Output price (including thinking tokens)</td><td>Free of charge</td><td>{out}</td></tr>
+<tr><td>Context caching price</td><td>Free of charge</td><td>{cache} Implicit caching only.</td></tr>
+</tbody>
+</table>
 """
 
 
@@ -74,7 +72,10 @@ class AuditTests(unittest.TestCase):
                     "Prompt caching",
                     "Model Input Output Cached input 30m write 12h write",
                 ]
-                + [m + " $8 $40 $0.40 $10 $20" for m in a.REVIEW["openai"]]
+                + [
+                    f"{m} Short $8.00 Long $16.00 Short $40.00 Long $60.00 Short $0.40 Long $0.80 Short $10.00 Long $20.00 Short $20.00 Long $40.00"
+                    for m in a.REVIEW["openai"]
+                ]
             )
             + "</astro-island>"
         )
@@ -107,12 +108,25 @@ class AuditTests(unittest.TestCase):
             ("2.5", "0.1", "10"),
         )
 
+    def test_google_discovery_and_fail_closed(self):
+        discovered = google("gemini-new-preview", title="Gemini New Preview", inp="$1.25", out="$6", cache="$0.05")
+        audio = "## Gemini Audio Fixture {#gemini-audio-fixture}\n\nStandard\n\n<table><tr><th>Feature</th><th>Free Tier</th><th>Per minute</th></tr></table>\n"
+        text = "\n\n".join([*(google(m) for m in a.REVIEW["google"]), discovered, audio])
+        parsed = a.official("google", text)
+        self.assertIn("gemini-helium", parsed)
+        self.assertEqual(parsed["gemini-new-preview"]["input"], "1.25")
+        self.assertEqual(parsed["gemini-new-preview"]["cache_read"], "0.05")
+        self.assertIsNone(parsed["gemini-new-preview"]["cache_write"])
+        self.assertNotIn("gemini-audio-fixture", parsed)
+        with self.assertRaises(ValueError):
+            a.official("google", text.replace("{#gemini-helium}", "{#gemini-other}"))
+
     def test_replay_deadline_and_corruption(self):
         with tempfile.TemporaryDirectory() as d, patch.object(
             a, "URLS", {"google": "https://fixture.invalid"}
         ):
             folder = Path(d)
-            data = "\n## ".join(google(m) for m in a.REVIEW["google"]).encode()
+            data = "\n\n".join(google(m) for m in a.REVIEW["google"]).encode()
             (folder / "google").write_bytes(data)
             (folder / "manifest.json").write_text(
                 json.dumps(
@@ -127,10 +141,9 @@ class AuditTests(unittest.TestCase):
             )
             first = a.reconcile(folder, "2026-12-12")
             self.assertEqual(first, a.reconcile(folder, "2026-12-12"))
-            self.assertIn("gemini-4-argon", first["verified"])
+            self.assertIn("gemini-helium", first["verified"])
             late = a.reconcile(folder, "2026-12-15")
-            self.assertNotIn("gemini-4-argon", late["verified"])
-            self.assertNotIn("gemini-4-argon", late["changes"])
+            self.assertIn("gemini-4-argon", late["review_due"])
             self.assertNotIn("gemini-4-argon", late["candidate"]["rates"])
             (folder / "google").write_bytes(b"")
             failed = a.reconcile(folder, "2026-12-12")
@@ -144,12 +157,12 @@ class AuditTests(unittest.TestCase):
             {"google": "https://example.org/g", "router": "https://example.org/r"},
         ):
             folder = Path(d)
-            google_data = "\n## ".join(google(m) for m in a.REVIEW["google"]).encode()
+            google_data = "\n\n".join(google(m) for m in a.REVIEW["google"]).encode()
             router = json.dumps(
                 {
                     "data": [
                         {
-                            "id": "google/gemini-4-argon",
+                            "id": "google/gemini-helium",
                             "pricing": {"prompt": "0.000099"},
                         }
                     ]
@@ -163,11 +176,11 @@ class AuditTests(unittest.TestCase):
                 )
             (folder / "manifest.json").write_text(json.dumps(manifest))
             report = a.reconcile(folder, "2026-12-12")
-            self.assertIn("input", report["field_conflicts"]["gemini-4-argon"])
-            self.assertNotIn("gemini-4-argon", report["verified"])
+            self.assertIn("input", report["field_conflicts"]["gemini-helium"])
+            self.assertNotIn("gemini-helium", report["verified"])
             self.assertEqual(
-                report["candidate"]["rates"]["gemini-4-argon"],
-                a.read(a.BASE.read_bytes())["rates"]["gemini-4-argon"],
+                report["candidate"]["rates"]["gemini-helium"],
+                a.read(a.BASE.read_bytes())["rates"]["gemini-helium"],
             )
 
     def test_local_wal_and_privacy(self):
