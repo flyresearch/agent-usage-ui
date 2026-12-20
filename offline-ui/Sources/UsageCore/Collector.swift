@@ -54,8 +54,8 @@ public enum LocalCollector {
             return snapshot
         }
     }
-    public static func refreshResult(_ settings:CollectorSettings, expectedLocalFingerprint:String? = nil) throws -> CollectionResult {
-        if settings.fleetMode == true {return .fleet(try fleet(settings,refresh:true))}
+    public static func refreshResult(_ settings:CollectorSettings, expectedLocalFingerprint:String? = nil, force:Bool = false) throws -> CollectionResult {
+        if settings.fleetMode == true {return .fleet(try fleet(settings,refresh:true,force:force))}
         do {return .local(try refresh(settings))}
         catch {
             if let expectedLocalFingerprint, (try? configurationIdentity(settings).configuration_fingerprint) != expectedLocalFingerprint {throw UsageError.configurationChanged}
@@ -66,10 +66,12 @@ public enum LocalCollector {
         if settings.fleetMode == true {return .fleet(try fleet(settings,refresh:false))}
         return .local(try saved(settings))
     }
-    public static func fleet(_ settings:CollectorSettings,refresh:Bool) throws -> FleetSnapshot {
+    public static func fleet(_ settings:CollectorSettings,refresh:Bool,force:Bool = false) throws -> FleetSnapshot {
         if refresh {try FileManager.default.createDirectory(atPath:settings.stateDirectory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])}
         let path=URL(fileURLWithPath:settings.stateDirectory).appendingPathComponent("fleet.db").path
-        let data=try execute(settings,arguments:[refresh ? "fleet-sync" : "fleet-report","--config",settings.configuration,"--store",path],timeout:refresh ? 600 : 15)
+        var args = [refresh ? "fleet-sync" : "fleet-report","--config",settings.configuration,"--store",path]
+        if refresh && force { args.append("--force") }
+        let data=try execute(settings,arguments:args,timeout:refresh ? 600 : 15)
         return try FleetSnapshot.decode(data)
     }
     private struct ConfigurationIdentity:Decodable {

@@ -50,7 +50,7 @@ import UsageCore
                 do {try await Task.sleep(for:.seconds(60))} catch {return}
                 guard let self else {return}
                 if !self.busy && !self.settingsOpen {
-                    if self.settings.autoRefresh != false && Date().timeIntervalSince(self.lastRefresh)>=300 {self.refresh()}
+                    if self.settings.autoRefresh != false && Date().timeIntervalSince(self.lastRefresh)>=300 {self.refresh(force:false)}
                     else if self.settings.fleetMode == true {self.restore()}
                 }
             }
@@ -105,12 +105,13 @@ import UsageCore
             busy=false
         }
     }
-    func refresh() {
+    func refresh() { refresh(force:true) }
+    private func refresh(force:Bool) {
         guard !busy,!settings.executable.isEmpty,!settings.configuration.isEmpty else {return}
         busy=true;failure=nil;localFailedSource=nil;lastRefresh=Date();let current=settings;let token=generation;let expected=snapshot?.configuration_fingerprint
         Task {
             do {
-                let result=try await Task.detached(priority:.userInitiated) {try LocalCollector.refreshResult(current,expectedLocalFingerprint:expected)}.value
+                let result=try await Task.detached(priority:.userInitiated) {try LocalCollector.refreshResult(current,expectedLocalFingerprint:expected,force:force)}.value
                 if token==generation {apply(result,restored:false)}
             } catch UsageError.configurationChanged {snapshot=nil;fleet=nil;stale=false;failure="配置已变更或不可读取，请刷新或检查配置"}
             catch UsageError.sourceFailure(let source) {localFailedSource=source;failure="采集失败，来源："+source;stale=hasResult}

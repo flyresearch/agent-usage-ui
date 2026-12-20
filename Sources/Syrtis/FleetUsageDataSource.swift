@@ -51,7 +51,7 @@ actor FleetUsageDataSource: UsageDataSource {
         let interval=try config.collectionInterval()
         let sync=force || (config.autoRefresh != false && Date().timeIntervalSince(lastAttempt)>=interval)
         if sync {lastAttempt=Date()}
-        let task=Task.detached {try sync ? LocalCollector.refreshResult(config) : LocalCollector.restoreResult(config)}
+        let task=Task.detached {try sync ? LocalCollector.refreshResult(config,force:force) : LocalCollector.restoreResult(config)}
         flight=task
         defer {flight=nil}
         let result:CollectionResult

@@ -27,12 +27,12 @@ struct CollectorErrorEnvelope {
     source_id: Option<String>,
 }
 
-pub fn refresh(settings: &AppSettings) -> Result<CollectionResult, String> {
+pub fn refresh(settings: &AppSettings, force: bool) -> Result<CollectionResult, String> {
     match settings.effective_mode() {
         "mirror" => Ok(CollectionResult::Fleet(run_mirror_refresh(settings)?)),
         "fleet" => {
             validate_paths(settings)?;
-            Ok(CollectionResult::Fleet(run_fleet(settings, true)?))
+            Ok(CollectionResult::Fleet(run_fleet(settings, true, force)?))
         }
         _ => {
             validate_paths(settings)?;
@@ -46,7 +46,7 @@ pub fn restore(settings: &AppSettings) -> Result<CollectionResult, String> {
         "mirror" => Ok(CollectionResult::Fleet(read_saved_mirror(settings)?)),
         "fleet" => {
             validate_paths(settings)?;
-            Ok(CollectionResult::Fleet(run_fleet(settings, false)?))
+            Ok(CollectionResult::Fleet(run_fleet(settings, false, false)?))
         }
         _ => {
             validate_paths(settings)?;
@@ -114,7 +114,7 @@ fn read_saved_local(settings: &AppSettings) -> Result<UsageSnapshot, String> {
     Ok(snapshot)
 }
 
-fn run_fleet(settings: &AppSettings, sync: bool) -> Result<FleetSnapshot, String> {
+fn run_fleet(settings: &AppSettings, sync: bool, force: bool) -> Result<FleetSnapshot, String> {
     let state_dir = PathBuf::from(&settings.state_directory);
     if sync {
         fs::create_dir_all(&state_dir).map_err(|_| "state_dir_create_failed".to_string())?;
@@ -130,17 +130,11 @@ fn run_fleet(settings: &AppSettings, sync: bool) -> Result<FleetSnapshot, String
     } else {
         Duration::from_secs(15)
     };
-    let data = execute_collector(
-        &settings.executable,
-        &[
-            subcmd,
-            "--config",
-            &settings.configuration,
-            "--store",
-            &store_str,
-        ],
-        timeout,
-    )?;
+    let mut args = vec![subcmd, "--config", &settings.configuration, "--store", &store_str];
+    if sync && force {
+        args.push("--force");
+    }
+    let data = execute_collector(&settings.executable, &args, timeout)?;
     FleetSnapshot::decode_and_validate(&data)
 }
 

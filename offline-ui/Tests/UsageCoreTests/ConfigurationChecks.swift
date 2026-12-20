@@ -183,6 +183,25 @@ func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
             let object = try JSONSerialization.jsonObject(with:saved) as? [String:Any]
             try require(object != nil && object?["model_name_policy"] == nil)
         }
+        check("fleet_automatic_reuse_and_manual_refresh") {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let logs = root.appendingPathComponent("logs")
+            try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            func write(_ count: Int) throws {
+                let value = #"{"type":"message","id":"one","timestamp":"2026-01-01T00:00:00Z","message":{"role":"assistant","model":"test","usage":{"input":\#(count),"output":1}}}"#
+                try Data((value + "\n").utf8).write(to: logs.appendingPathComponent("test.jsonl"))
+            }
+            try write(1)
+            let settings = CollectorSettings(executable:binary,configuration:"",stateDirectory:root.appendingPathComponent("state").path,fleetMode:true)
+            var host = HostDraft(name:"example",executable:binary)
+            host.sources = [SourceDraft(name:"example",adapter:"pi-jsonl",paths:[logs.path])]
+            let candidate = try ConfigurationEditor.prepare(ConfigurationDraft(settings:settings,hosts:[host]),root:root.appendingPathComponent("trial"))
+            try write(100)
+            let auto = try LocalCollector.fleet(candidate.settings,refresh:true)
+            let manual = try LocalCollector.fleet(candidate.settings,refresh:true,force:true)
+            try require(auto.totals?.total == 2 && manual.totals?.total == 101)
+        }
         check("configuration_actual_collector_prepare_publish_and_conflict") {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             let logs = root.appendingPathComponent("logs")

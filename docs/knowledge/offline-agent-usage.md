@@ -1284,3 +1284,12 @@ offline and verify the same version and estimate. Record the first actual
 daily check, failure recovery and any version drift independently of build tests.
 
 The installed `--fleet-report-check` compares projected costs against the active PriceStore catalog and reports its version. The active catalog excludes expired prices even if the bundled version matches.
+
+## Coordinated refresh
+
+With collector 0.2.0, automatic fleet refreshes can share a source snapshot
+for up to 15 seconds. Explicit refresh actions send `fleet-sync --force`
+to bypass results already available at request start while still joining a
+concurrent scan. This applies to local and SSH fleet workers. Reading saved
+reports and mirror mode never start a scan. Upgrade source CLIs before
+coordinators and use matching bundled collectors. The parser remains r25.

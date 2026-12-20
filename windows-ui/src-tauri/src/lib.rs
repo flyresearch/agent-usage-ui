@@ -163,7 +163,7 @@ impl SharedState {
         emit_state_changed_if_visible(app);
     }
 
-    fn run_refresh(&self, app: &AppHandle) -> Result<(), String> {
+    fn run_refresh(&self, app: &AppHandle, force: bool) -> Result<(), String> {
         if self
             .refreshing
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
@@ -176,7 +176,7 @@ impl SharedState {
         update_tray_tooltip(app, "Agent Usage — Refreshing...");
 
         let settings = self.settings.lock().unwrap().clone();
-        let res = collector::refresh(&settings);
+        let res = collector::refresh(&settings, force);
         match res {
             Ok(collection) => {
                 let tooltip = build_tooltip(&collection, &self.price_snapshot().0);
@@ -323,7 +323,7 @@ async fn refresh_now(
     let app_clone = app.clone();
     let f = filter.unwrap_or_default();
     let join = tauri::async_runtime::spawn_blocking(move || {
-        let _ = shared.run_refresh(&app_clone);
+        let _ = shared.run_refresh(&app_clone, true);
         shared.build_payload(&f)
     });
     join.await.map_err(|_| "refresh_task_failed".to_string())
@@ -546,7 +546,7 @@ pub fn run() {
                             let app_handle = app.clone();
                             let st = state.clone();
                             std::thread::spawn(move || {
-                                let _ = st.run_refresh(&app_handle);
+                                let _ = st.run_refresh(&app_handle, true);
                             });
                         }
                         "quit" => app.exit(0),
@@ -625,7 +625,7 @@ pub fn run() {
                     }
                 };
                 if should_initial {
-                    let _ = bg_state.run_refresh(&bg_app);
+                    let _ = bg_state.run_refresh(&bg_app, false);
                 }
 
                 loop {
@@ -645,7 +645,7 @@ pub fn run() {
                         }
                     };
                     if due {
-                        let _ = bg_state.run_refresh(&bg_app);
+                        let _ = bg_state.run_refresh(&bg_app, false);
                     }
                 }
             });
