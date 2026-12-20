@@ -985,8 +985,9 @@ Starting with collector r24, the local editor also offers `pi-auto` and
 collector process's environment overrides, plus any explicit extra paths.
 Choose the automatic source in place of overlapping manual sources. Pi Free
 and OpenCode legacy JSON and SQLite histories are included. The UI accepts
-qualified model IDs across all agents. Existing source restrictions are retained
-until the operator selects automatic names for all sources and saves. The
+qualified model IDs across all agents. From r25, legacy `pattern` policies are ignored across all sources and
+are omitted when saving. Explicit alias-only and source-scoped passthrough
+settings remain available. The
 pricing lookup still uses the exact model ID. Upgrade all snapshot readers
 before enabling these sources or publishing names containing slash or colon.
 

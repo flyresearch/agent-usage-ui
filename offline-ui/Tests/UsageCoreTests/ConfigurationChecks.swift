@@ -108,7 +108,7 @@ func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
         try Data("{\"schema_version\":1,\"host_id\":\"fixture\",\"sources\":[],\"new_private_option\":true}".utf8).write(to: config)
         try rejects { _ = try ConfigurationEditor.load(settings: settings) }
     }
-    check("configuration_policy_import_and_source_changes_fail_closed") {
+    check("configuration_legacy_pattern_discarded_on_import") {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -117,12 +117,12 @@ func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
         try JSONSerialization.data(withJSONObject:value).write(to:file)
         let settings=CollectorSettings(executable:"/bin/echo", configuration:file.path, stateDirectory:root.appendingPathComponent("state").path)
         var draft=try ConfigurationEditor.load(settings:settings)
-        try require(draft.hosts[0].modelNamePrefixes == ["main":["gpt-"]])
+        try require(draft.hosts[0].modelPolicyMode == "passthrough" && draft.hosts[0].modelPolicySources.isEmpty)
+        draft.hosts[0].sources[0].name = "renamed"
         try ConfigurationEditor.validate(draft)
-        draft.hosts[0].sources[0].name="renamed"
+        draft.hosts[0].modelPolicySources = ["main"]
         try rejects { try ConfigurationEditor.validate(draft) }
-        draft.hosts[0].sources[0].name="main";draft.hosts[0].modelNamePrefixes=["main":["gpt-", "gpt-"]]
-        try rejects { try ConfigurationEditor.validate(draft) }
+
     }
     check("configuration_import_rejects_malformed_optional_fields_and_reads_backups") {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -162,6 +162,27 @@ func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
         try rejects { try ConfigurationEditor.validate(ConfigurationDraft(settings: settings, hosts: [host])) }
     }
     if let binary = ProcessInfo.processInfo.environment["AGENT_USAGE_TEST_COLLECTOR"] {
+        check("legacy_pattern_not_restored_after_save") {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let logs = root.appendingPathComponent("logs")
+            try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let row = #"{"type":"message","timestamp":"2026-01-01T00:00:00Z","id":"one","message":{"role":"assistant","model":"newvendor/model:free","usage":{"input":4,"output":2}}}"#
+            try Data((row + "\n").utf8).write(to: logs.appendingPathComponent("test.jsonl"))
+            let file = root.appendingPathComponent("original.json")
+            let config: [String:Any] = ["schema_version":1, "host_id":"fixture",
+                "sources":[["id":"pi","adapter":"pi-jsonl","paths":[logs.path]]],
+                "model_name_policy":["mode":"pattern","sources":["deleted":["gpt-"]]]]
+            try JSONSerialization.data(withJSONObject:config).write(to:file)
+            let settings = CollectorSettings(executable:binary,configuration:file.path,stateDirectory:root.appendingPathComponent("state").path)
+            let draft = try ConfigurationEditor.load(settings: settings)
+            let prepared = try ConfigurationEditor.prepare(draft, root:root.appendingPathComponent("candidate"))
+            guard case .local(let snapshot) = prepared.result else { throw CheckFailure.failed }
+            try require(snapshot.rows.first?.model == "newvendor/model:free")
+            let saved = try ConfigurationEditor.read(URL(fileURLWithPath:prepared.settings.configuration))
+            let object = try JSONSerialization.jsonObject(with:saved) as? [String:Any]
+            try require(object != nil && object?["model_name_policy"] == nil)
+        }
         check("configuration_actual_collector_prepare_publish_and_conflict") {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             let logs = root.appendingPathComponent("logs")
@@ -170,7 +191,7 @@ func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
             try Data("{\"type\":\"event_msg\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":10,\"output_tokens\":2}}}}\n".utf8).write(to: logs.appendingPathComponent("a.jsonl"))
             let settings = CollectorSettings(executable: binary, configuration: "", stateDirectory: root.appendingPathComponent("live-state").path, fleetMode: true)
             var host = HostDraft(name: "fixture", executable: binary); host.sources = [SourceDraft(name: "source", paths: [logs.path])]
-            host.modelNamePrefixes = ["source": ["gpt-"]]
+            host.modelPolicySources = ["source"]
             let draft = ConfigurationDraft(settings: settings, hosts: [host])
             let prepared = try ConfigurationEditor.prepare(draft, root: root.appendingPathComponent("candidates"))
             guard case .fleet(let fleet) = prepared.result else { throw CheckFailure.failed }
@@ -189,7 +210,7 @@ func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
             let saved = try ConfigurationEditor.read(connection)
             let restored = try ConfigurationEditor.load(settings: JSONDecoder().decode(CollectorSettings.self, from: saved))
             try require(restored.hosts[0].sources[0].paths == [logs.path])
-            try require(restored.hosts[0].modelNamePrefixes == ["source": ["gpt-"]])
+            try require(restored.hosts[0].modelPolicySources == ["source"])
             try rejects { try ConfigurationEditor.publish(prepared, connection: connection, expected: nil) }
             try require(ConfigurationEditor.read(connection) == saved)
             // A change to an imported source config fences both prepare and publication.
@@ -213,7 +234,7 @@ func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
             guard case .local(let snapshot) = local.result else { throw CheckFailure.failed }
             try require(snapshot.totals.total == 12)
             let loadedLocal = try ConfigurationEditor.load(settings: local.settings)
-            try require(loadedLocal.hosts.count == 1 && loadedLocal.hosts[0].modelNamePrefixes == ["source": ["gpt-"]])
+            try require(loadedLocal.hosts.count == 1 && loadedLocal.hosts[0].modelPolicySources == ["source"])
         }
         check("configuration_failed_trial_keeps_live_connection_and_removes_candidate") {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

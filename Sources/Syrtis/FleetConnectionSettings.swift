@@ -120,8 +120,7 @@ struct FleetConnectionSettings: View {
                 Button("添加数据来源") {
                     binding.wrappedValue.sources.append(SourceDraft(name: "source-\(binding.wrappedValue.sources.count + 1)"))
                 }
-                if let rules = binding.wrappedValue.modelNamePrefixes,
-                   binding.wrappedValue.modelPolicyMode != "passthrough" || !rules.isEmpty {
+                if binding.wrappedValue.modelPolicyMode == "explicit" || !binding.wrappedValue.modelPolicySources.isEmpty {
                     Toggle("所有来源自动识别模型 ID", isOn: binding.allowAllModelIDs)
                     Text("开启并保存将替换原模型限制。自定义 ID 也会出现在快照和多机报告中。")
                         .font(.caption).foregroundStyle(.secondary)
