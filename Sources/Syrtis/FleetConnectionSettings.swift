@@ -92,7 +92,7 @@ struct FleetConnectionSettings: View {
                 if busy { ProgressView().controlSize(.small) }
             }
             if !message.isEmpty { Text(message).font(.caption).textSelection(.enabled) }
-            Text("模型别名决定显示名称和目录价匹配；缺少别名的模型保留为 unknown。在线额度不在此处配置。")
+            Text("默认自动识别各来源的模型 ID，手动别名优先。价格按完整名称匹配，缺少价格不影响用量统计。")
                 .font(.caption).foregroundStyle(.secondary)
         }.disabled(busy).task { load() }
     }
@@ -119,6 +119,12 @@ struct FleetConnectionSettings: View {
                 ForEach(binding.sources) { source in sourceEditor(source, host: binding) }
                 Button("添加数据来源") {
                     binding.wrappedValue.sources.append(SourceDraft(name: "source-\(binding.wrappedValue.sources.count + 1)"))
+                }
+                if let rules = binding.wrappedValue.modelNamePrefixes,
+                   binding.wrappedValue.modelPolicyMode != "passthrough" || !rules.isEmpty {
+                    Toggle("所有来源自动识别模型 ID", isOn: binding.allowAllModelIDs)
+                    Text("开启并保存将替换原模型限制。自定义 ID 也会出现在快照和多机报告中。")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 DisclosureGroup("模型别名（\(binding.wrappedValue.aliases.count)）") {
                     VStack(alignment: .leading, spacing: 8) {
@@ -153,6 +159,8 @@ struct FleetConnectionSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let hint = [
+                "pi-auto": "每次采集查找 Pi、Pi Free 和环境变量指定的会话。可另加自定义会话目录。",
+                "opencode-auto": "每次采集查找 OpenCode 数据库和旧版消息。可另加数据库或 storage/message 目录。",
                 "opencode-json": "选择 storage/message 目录。已迁移的消息会按 ID 去重。",
                 "opencode-sqlite": "选择 opencode.db 或 opencode-next.db 文件。",
                 "pi-jsonl": "选择 Pi 的 agent/sessions 目录。",
@@ -177,7 +185,7 @@ struct FleetConnectionSettings: View {
                 if !SourceDraft.databaseFiles.contains(source.wrappedValue.adapter) {
                     Button("选择日志目录…") { choose(directory: true) { source.wrappedValue.paths.append($0) } }
                 }
-                if source.wrappedValue.adapter.hasSuffix("-sqlite") {
+                if source.wrappedValue.adapter.hasSuffix("-sqlite") || source.wrappedValue.adapter == "opencode-auto" {
                     Button("选择数据库…") { choose(directory: false) { source.wrappedValue.paths.append($0) } }
                 }
             }
@@ -185,6 +193,7 @@ struct FleetConnectionSettings: View {
     }
     private func adapterName(_ id: String) -> String {
         ["codex-jsonl": "Codex", "claude-jsonl": "Claude Code", "workbuddy-jsonl": "WorkBuddy",
+         "pi-auto": "Pi（自动发现）", "opencode-auto": "OpenCode（自动发现）",
          "opencode-sqlite": "OpenCode (SQLite)",
          "opencode-json": "OpenCode (legacy JSON)",
          "pi-jsonl": "Pi",

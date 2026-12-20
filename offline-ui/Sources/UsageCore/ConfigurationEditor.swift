@@ -14,7 +14,8 @@ public struct SourceDraft: Identifiable, Sendable {
     public static let agents = ["codex", "claude", "agy", "hermes", "openclaw", "workbuddy", "dsh",
                                 "opencode", "pi", "kimi", "qwen", "grok", "gemini", "copilot", "cursor", "antigravity"]
     public static let databaseFiles = ["hermes-sqlite", "openclaw-sqlite", "opencode-sqlite"]
-    public static let adapters = ["codex-jsonl", "claude-jsonl", "workbuddy-jsonl", "dsh-jsonl", "agy-sqlite", "hermes-sqlite", "openclaw-sqlite", "openclaw-codex-jsonl",
+    public static let automaticAdapters = ["pi-auto", "opencode-auto"]
+    public static let adapters = automaticAdapters + ["codex-jsonl", "claude-jsonl", "workbuddy-jsonl", "dsh-jsonl", "agy-sqlite", "hermes-sqlite", "openclaw-sqlite", "openclaw-codex-jsonl",
         "opencode-sqlite", "opencode-json", "pi-jsonl", "kimi-jsonl", "qwen-jsonl", "grok-jsonl", "gemini-chats", "copilot-otel", "cursor-export", "antigravity-jsonl"]
 }
 public struct AliasDraft: Identifiable, Sendable {
@@ -34,7 +35,9 @@ public struct HostDraft: Identifiable, Sendable {
     public var cache: String
     public var sources: [SourceDraft]
     public var aliases: [AliasDraft]
-    // Preserved across edits; source policies are configured externally.
+    // Keep imported restrictions until the user explicitly chooses all sources.
+    public var modelPolicyMode = "pattern"
+    public var allowAllModelIDs = false
     public var modelNamePrefixes: [String: [String]]?
     public init(name: String = "local", remote: Bool = false, executable: String = "") {
         self.name = name; self.remote = remote; self.executable = executable
@@ -124,8 +127,10 @@ public enum ConfigurationEditor {
         else { aliases = [:] }
         host.aliases = aliases.sorted { $0.key < $1.key }.map { AliasDraft(raw: $0.key, name: $0.value) }
         if let value = o["model_name_policy"] {
-            guard let policy = value as? [String: Any], Set(policy.keys) == ["mode", "sources"],
-                  policy["mode"] as? String == "pattern", let sources = policy["sources"] as? [String: [String]] else { throw ConfigurationEditError.invalid }
+            guard let policy = value as? [String: Any], Set(policy.keys).isSubset(of: ["mode", "sources"]),
+                  let mode = policy["mode"] as? String, ["pattern","explicit","passthrough"].contains(mode),
+                  let sources = (policy["sources"] ?? [String:[String]]()) as? [String:[String]] else { throw ConfigurationEditError.invalid }
+            host.modelPolicyMode = mode
             host.modelNamePrefixes = sources
         }
     }
@@ -196,10 +201,13 @@ public enum ConfigurationEditor {
                       !host.sources.isEmpty, Set(host.sources.map(\.name)).count == host.sources.count,
                       Set(host.aliases.map(\.raw)).count == host.aliases.count,
                       host.aliases.allSatisfy({ !$0.raw.isEmpty && label($0.name) }) else { throw ConfigurationEditError.invalid }
-                if let policies = host.modelNamePrefixes {
-                    guard !policies.isEmpty, policies.count <= 64 else { throw ConfigurationEditError.invalid }
+                if let policies = host.modelNamePrefixes, !host.allowAllModelIDs {
+                    guard policies.count <= 64, ["pattern","explicit","passthrough"].contains(host.modelPolicyMode),
+                          host.modelPolicyMode != "pattern" || !policies.isEmpty,
+                          host.modelPolicyMode != "explicit" || policies.isEmpty else { throw ConfigurationEditError.invalid }
                     for (source, prefixes) in policies {
-                        guard host.sources.contains(where: { $0.name == source }), !prefixes.isEmpty, prefixes.count <= 32,
+                        guard host.sources.contains(where: { $0.name == source }),
+                              prefixes.isEmpty == (host.modelPolicyMode == "passthrough"), prefixes.count <= 32,
                               Set(prefixes).count == prefixes.count else { throw ConfigurationEditError.invalid }
                         for prefix in prefixes {
                             let bytes = Array(prefix.utf8)
@@ -211,13 +219,13 @@ public enum ConfigurationEditor {
                 }
                 var roots = [String]()
                 for source in host.sources {
-                    guard label(source.name), SourceDraft.adapters.contains(source.adapter), !source.paths.isEmpty else { throw ConfigurationEditError.invalid }
+                    guard label(source.name), SourceDraft.adapters.contains(source.adapter), SourceDraft.automaticAdapters.contains(source.adapter) || !source.paths.isEmpty else { throw ConfigurationEditError.invalid }
                     for path in source.paths {
                         guard path.hasPrefix("/"), validPath(path) else { throw ConfigurationEditError.invalid }
                         var directory: ObjCBool = false
                         guard FileManager.default.fileExists(atPath: path, isDirectory: &directory), FileManager.default.isReadableFile(atPath: path) else { throw ConfigurationEditError.sourceMissing }
                         let database = SourceDraft.databaseFiles.contains(source.adapter)
-                        guard database ? !directory.boolValue : source.adapter == "agy-sqlite" || directory.boolValue else { throw ConfigurationEditError.invalid }
+                        guard database ? !directory.boolValue : ["agy-sqlite", "opencode-auto"].contains(source.adapter) || directory.boolValue else { throw ConfigurationEditError.invalid }
                         let root = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardized.path
                         guard !roots.contains(where: { $0 == root || $0.hasPrefix(root + "/") || root.hasPrefix($0 + "/") }) else { throw ConfigurationEditError.invalid }
                         roots.append(root)
@@ -276,7 +284,7 @@ public enum ConfigurationEditor {
                 let aliases = Dictionary(uniqueKeysWithValues: host.aliases.map { ($0.raw, $0.name) })
                 var local: [String: Any] = ["schema_version": 1, "host_id": host.name, "model_aliases": aliases,
                     "sources": host.sources.map { ["id": $0.name, "adapter": $0.adapter, "paths": $0.paths] as [String: Any] }]
-                if let prefixes = host.modelNamePrefixes { local["model_name_policy"] = ["mode": "pattern", "sources": prefixes] }
+                if let prefixes = host.modelNamePrefixes, !host.allowAllModelIDs { local["model_name_policy"] = ["mode": host.modelPolicyMode, "sources": prefixes] }
                 try write(json(local), to: URL(fileURLWithPath: config))
                 sealed[config] = try read(URL(fileURLWithPath: config))
                 try identity(LocalCollector.execute(settings, arguments: ["config-id", "--config", config], timeout: 15), host: host.name)

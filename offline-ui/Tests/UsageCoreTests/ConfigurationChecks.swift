@@ -2,6 +2,42 @@ import Foundation
 import UsageCore
 
 func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
+    check("automatic_harness_sources_and_model_policy") {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("config.json")
+        let settings = CollectorSettings(executable: "/bin/echo", configuration: url.path, stateDirectory: dir.path)
+        for mode in ["explicit", "passthrough"] {
+            let sources = ["pi-auto", "opencode-auto"].map { ["id": $0, "adapter": $0, "paths": []] as [String:Any] }
+            let config: [String:Any] = ["schema_version":1, "host_id":"fixture", "sources":sources,
+                                        "model_name_policy":["mode":mode]]
+            try JSONSerialization.data(withJSONObject: config).write(to:url)
+            var draft = try ConfigurationEditor.load(settings:settings)
+            try ConfigurationEditor.validate(draft)
+            try require(draft.hosts[0].modelPolicyMode == mode && !draft.hosts[0].allowAllModelIDs)
+            draft.hosts[0].sources[0].adapter = "pi-jsonl"
+            try rejects { try ConfigurationEditor.validate(draft) }
+        }
+    }
+    check("model_ids_are_distinct_from_host_labels") {
+        var value = fixture()
+        var rows = value["rows"] as! [[String:Any]]
+        for id in ["vendor/model:free","gemma4:12b-it-qat",String(repeating:"x",count:192)] {
+            rows[0]["model"] = id
+            value["rows"] = rows
+            let snapshot = try decode(value)
+            try require(snapshot.rows[0].model == id)
+        }
+        for id in ["/private/path","https://example.org","user@example.org","a/../b","a//b",String(repeating:"x",count:193)] {
+            rows[0]["model"] = id
+            value["rows"] = rows
+            try rejects { _ = try decode(value) }
+        }
+        var host = fixture()
+        host["host_id"] = "vendor/model"
+        try rejects { _ = try decode(host) }
+    }
     check("coverage_fresh_does_not_mean_complete_and_empty_sources_remain_visible") {
         var value = fixture()
         value["sources"] = [["source_id": "main", "status": "ok", "files": 1, "cache_hits": 0,

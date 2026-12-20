@@ -76,7 +76,7 @@ public struct UsageSnapshot: Codable, Sendable {
         for row in snapshot.rows {
             if let hour=row.hour, !(0...23).contains(hour) || row.day == nil || row.time_basis != "event_timestamp" {throw UsageError.invalidSnapshot}
             if let role=row.execution_role, !["main","subagent"].contains(role) {throw UsageError.invalidSnapshot}
-            guard ids.contains(row.source_id), label(row.model), SourceDraft.agents.contains(row.agent),
+            guard ids.contains(row.source_id), validModelID(row.model), SourceDraft.agents.contains(row.agent),
                   row.day == nil ? ["unallocated","unallocated_interval"].contains(row.time_basis) : ["event_timestamp","aggregate_interval"].contains(row.time_basis) else {throw UsageError.invalidSnapshot}
             if let day = row.day {
                 guard day.utf8.count == 10, let date=formatter.date(from:day), formatter.string(from:date)==day else {throw UsageError.invalidSnapshot}
@@ -119,6 +119,17 @@ public struct UsageSnapshot: Codable, Sendable {
     }
     public static func total(_ rows: [UsageRow]) throws -> Tokens { try rows.reduce(Tokens()) {try $0.adding($1.tokens)} }
 }
+// Keep this in sync with the collector's model_id. Other labels stay strict.
+func validModelID(_ value: String) -> Bool {
+    if label(value) { return true }
+    guard !value.isEmpty, value.utf8.count <= 192, !value.contains(":/") else { return false }
+    return value.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "/" || $0 == ":" }).allSatisfy { part in
+        !part.isEmpty && part != "." && part != ".." && part.utf8.allSatisfy {
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [43,45,46,95].contains($0)
+        }
+    }
+}
+
 func label(_ value: String) -> Bool {
     !value.isEmpty && value.utf8.count <= 64 && value.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45,46,95].contains($0) }
 }

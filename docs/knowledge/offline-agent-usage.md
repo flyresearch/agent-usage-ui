@@ -980,6 +980,16 @@ separate contract and is not inferred from native availability.
 | `dsh` | Local parser | DSH JSONL (`dsh-jsonl`, p2b-21) |
 | `workbuddy` | Not in the pinned upstream engine | WorkBuddy JSONL |
 
+Starting with collector r24, the local editor also offers `pi-auto` and
+`opencode-auto`. Each refresh resolves the standard session roots and the
+collector process's environment overrides, plus any explicit extra paths.
+Choose the automatic source in place of overlapping manual sources. Pi Free
+and OpenCode legacy JSON and SQLite histories are included. The UI accepts
+qualified model IDs across all agents. Existing source restrictions are retained
+until the operator selects automatic names for all sources and saves. The
+pricing lookup still uses the exact model ID. Upgrade all snapshot readers
+before enabling these sources or publishing names containing slash or colon.
+
 The p2b-22 fleet paths need an updated collector on each configured host.
 Copilot uses exported chat spans, Cursor reads one JSON or CSV export per
 source, and Antigravity IDE reads exported usage JSONL. The editor does not
