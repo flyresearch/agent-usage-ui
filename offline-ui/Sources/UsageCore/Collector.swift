@@ -123,6 +123,11 @@ public enum LocalCollector {
     public static func execute(_ settings:CollectorSettings,arguments:[String],timeout:TimeInterval,workingDirectory:String?=nil,inheritSSHAgent:Bool=true,outputLimit:Int=64*1024*1024) throws -> Data {
         let process=Process();process.executableURL=URL(fileURLWithPath:settings.executable);process.arguments=arguments
         var environment=["HOME":NSHomeDirectory(),"TMPDIR":NSTemporaryDirectory(),"PATH":"/usr/bin:/bin"]
+        if let command = arguments.first, ["collect", "fleet-sync", "discover"].contains(command) {
+            for name in ["KIMI_CODE_HOME", "KIMI_SHARE_DIR"] {
+                environment[name] = ProcessInfo.processInfo.environment[name]
+            }
+        }
         if inheritSSHAgent,let socket=ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"] {environment["SSH_AUTH_SOCK"]=socket}
         if let workingDirectory {process.currentDirectoryURL=URL(fileURLWithPath:workingDirectory)}
         process.environment=environment;process.standardInput=FileHandle.nullDevice

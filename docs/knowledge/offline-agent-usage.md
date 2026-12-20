@@ -945,7 +945,7 @@ separate contract and is not inferred from native availability.
 | `droid` | Local parser | Not implemented |
 | `openclaw` | Local parser | OpenClaw SQLite / dedicated Codex |
 | `pi` | Local parser | `pi-jsonl` (p2b-22) |
-| `kimi` | Local parser | `kimi-jsonl` (p2b-22) |
+| `kimi` | Local parser | `kimi-jsonl` (p2b-22), `kimi-auto` (r26) |
 | `qwen` | Local parser | `qwen-jsonl` (p2b-22) |
 | `roocode` | Local parser | Not implemented |
 | `kilocode` | Local parser | Not implemented |
@@ -979,6 +979,12 @@ separate contract and is not inferred from native availability.
 | `omp` | Local parser | Not implemented |
 | `dsh` | Local parser | DSH JSONL (`dsh-jsonl`, p2b-21) |
 | `workbuddy` | Not in the pinned upstream engine | WorkBuddy JSONL |
+
+With r26, select `kimi-auto` to discover legacy and current Kimi session trees
+at each refresh. Use it in place of overlapping `kimi-jsonl` paths. The collector
+attributes nested step events to the recorded model and reconciles subagent
+summaries against child wires. Historical calls with no model evidence remain
+unknown. The source picker does not install, upgrade or migrate either CLI.
 
 Starting with collector r24, the local editor also offers `pi-auto` and
 `opencode-auto`. Each refresh resolves the standard session roots and the
@@ -1292,4 +1298,4 @@ for up to 15 seconds. Explicit refresh actions send `fleet-sync --force`
 to bypass results already available at request start while still joining a
 concurrent scan. This applies to local and SSH fleet workers. Reading saved
 reports and mirror mode never start a scan. Upgrade source CLIs before
-coordinators and use matching bundled collectors. The parser remains r25.
+coordinators and use matching bundled collectors. This coordination feature was introduced with parser r25.

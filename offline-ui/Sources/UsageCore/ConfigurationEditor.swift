@@ -14,7 +14,7 @@ public struct SourceDraft: Identifiable, Sendable {
     public static let agents = ["codex", "claude", "agy", "hermes", "openclaw", "workbuddy", "dsh",
                                 "opencode", "pi", "kimi", "qwen", "grok", "gemini", "copilot", "cursor", "antigravity"]
     public static let databaseFiles = ["hermes-sqlite", "openclaw-sqlite", "opencode-sqlite"]
-    public static let automaticAdapters = ["pi-auto", "opencode-auto"]
+    public static let automaticAdapters = ["pi-auto", "opencode-auto", "kimi-auto"]
     public static let adapters = automaticAdapters + ["codex-jsonl", "claude-jsonl", "workbuddy-jsonl", "dsh-jsonl", "agy-sqlite", "hermes-sqlite", "openclaw-sqlite", "openclaw-codex-jsonl",
         "opencode-sqlite", "opencode-json", "pi-jsonl", "kimi-jsonl", "qwen-jsonl", "grok-jsonl", "gemini-chats", "copilot-otel", "cursor-export", "antigravity-jsonl"]
 }

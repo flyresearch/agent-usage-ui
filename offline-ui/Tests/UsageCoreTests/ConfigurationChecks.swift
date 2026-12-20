@@ -9,7 +9,7 @@ func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
         let url = dir.appendingPathComponent("config.json")
         let settings = CollectorSettings(executable: "/bin/echo", configuration: url.path, stateDirectory: dir.path)
         for mode in ["explicit", "passthrough"] {
-            let sources = ["pi-auto", "opencode-auto"].map { ["id": $0, "adapter": $0, "paths": []] as [String:Any] }
+            let sources = ["pi-auto", "opencode-auto", "kimi-auto"].map { ["id": $0, "adapter": $0, "paths": []] as [String:Any] }
             let config: [String:Any] = ["schema_version":1, "host_id":"fixture", "sources":sources,
                                         "model_name_policy":["mode":mode]]
             try JSONSerialization.data(withJSONObject: config).write(to:url)
