@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import apply_price_audit as ap
 import pricing_audit as a
 
 
@@ -237,6 +238,47 @@ class AuditTests(unittest.TestCase):
             )
             writer.rollback()
             writer.close()
+
+
+    def test_apply_price_audit(self):
+        self.assertEqual(
+            ap.bump_version("2026-12-19.standard-v12", "2026-12-20"),
+            "2026-12-20.standard-v13",
+        )
+        base = {
+            "version": "2026-12-19.standard-v12",
+            "rates": {
+                "gemini-helium": {"input": "1.5", "cache_read": "0.075", "cache_write": None, "output": "7.5", "reasoning": "7.5", "source": "https://ai.google.dev/gemini-api/docs/pricing"},
+                "gpt-6-luna": {"input": "0.1", "cache_read": "0.01", "cache_write": "0.125", "output": "0.5", "reasoning": "0.5", "source": "https://developers.openai.com/api/docs/pricing"},
+            },
+            "references": {},
+        }
+        updated_helium = dict(base["rates"]["gemini-helium"], input="1.2")
+        report = {
+            "as_of": "2026-12-20",
+            "baseline": base["version"],
+            "verified": ["gemini-helium"],
+            "changes": {"gemini-helium": "google", "gpt-6-luna": "openai"},
+            "field_conflicts": {"gpt-6-luna": {"input": {"openai": "0.2", "router": "0.1"}}},
+            "review_due": ["gemini-4-argon"],
+            "sources": {
+                "google": {"models": {"gemini-new": {"status": "new"}}},
+                "openai": {"error": "ValueError"},
+            },
+            "candidate": {"rates": {"gemini-helium": updated_helium, "gpt-6-luna": dict(base["rates"]["gpt-6-luna"], input="0.2")}},
+        }
+        updated, applied = ap.apply_changes(report, base)
+        self.assertEqual(applied, ["gemini-helium"])
+        self.assertEqual(updated["version"], "2026-12-20.standard-v13")
+        self.assertEqual(updated["rates"]["gemini-helium"]["input"], "1.2")
+        self.assertEqual(updated["rates"]["gpt-6-luna"]["input"], "0.1")
+        body = ap.format_issue_body(report, applied)
+        self.assertIn("openai", body)
+        self.assertIn("gemini-new", body)
+        self.assertIn("gemini-4-argon", body)
+        self.assertIsNone(
+            ap.format_issue_body({"as_of": "2026-12-20", "sources": {}, "review_due": [], "field_conflicts": {}})
+        )
 
 
 if __name__ == "__main__":
