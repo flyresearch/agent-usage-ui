@@ -991,6 +991,8 @@ settings remain available. The
 pricing lookup still uses the exact model ID. Upgrade all snapshot readers
 before enabling these sources or publishing names containing slash or colon.
 
+The Windows fleet reader also accepts all nine p2b-22 agents and r24 qualified model IDs. Host and source labels retain their original constraints.
+
 The p2b-22 fleet paths need an updated collector on each configured host.
 Copilot uses exported chat spans, Cursor reads one JSON or CSV export per
 source, and Antigravity IDE reads exported usage JSONL. The editor does not

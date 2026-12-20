@@ -166,6 +166,21 @@ pub fn is_valid_label(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_'))
 }
 
+// Match the r24+ collector grammar without widening host and source labels.
+fn is_valid_model_id(value: &str) -> bool {
+    is_valid_label(value)
+        || (value.len() <= 192
+            && !value.contains(":/")
+            && value.split(['/', ':']).all(|part| {
+                !part.is_empty()
+                    && part != "."
+                    && part != ".."
+                    && part
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._-+".contains(&b))
+            }))
+}
+
 pub fn is_valid_fingerprint(value: &str) -> bool {
     value.len() == 64
         && value
@@ -224,10 +239,25 @@ impl UsageSnapshot {
         let mut sum = Tokens::default();
         for row in &self.rows {
             if !source_ids.contains(row.source_id.as_str())
-                || !is_valid_label(&row.model)
+                || !is_valid_model_id(&row.model)
                 || !matches!(
                     row.agent.as_str(),
-                    "codex" | "claude" | "agy" | "hermes" | "openclaw" | "workbuddy" | "dsh"
+                    "codex"
+                        | "claude"
+                        | "agy"
+                        | "hermes"
+                        | "openclaw"
+                        | "workbuddy"
+                        | "dsh"
+                        | "pi"
+                        | "opencode"
+                        | "kimi"
+                        | "qwen"
+                        | "grok"
+                        | "gemini"
+                        | "copilot"
+                        | "cursor"
+                        | "antigravity"
                 )
             {
                 return Err("invalid_snapshot".to_string());
@@ -458,6 +488,32 @@ mod tests {
         snapshot.sources[0].source_id = "dsh".into();
         let data = serde_json::to_vec(&snapshot).unwrap();
         assert_eq!(UsageSnapshot::decode_and_validate(&data).unwrap(), snapshot);
+        for agent in [
+            "pi",
+            "opencode",
+            "kimi",
+            "qwen",
+            "grok",
+            "gemini",
+            "copilot",
+            "cursor",
+            "antigravity",
+        ] {
+            snapshot.rows[0].agent = agent.into();
+            snapshot.rows[0].model = "vendor/model:free".into();
+            snapshot.validate().unwrap();
+        }
+        for invalid in [
+            "/home/private",
+            "bad//model",
+            "a/../b",
+            "https://example.org",
+            "email@example.org",
+        ] {
+            snapshot.rows[0].model = invalid.into();
+            assert!(snapshot.validate().is_err());
+        }
+        snapshot.rows[0].model = "example-model".into();
         snapshot.rows[0].agent = "unexpected".into();
         assert!(snapshot.validate().is_err());
     }

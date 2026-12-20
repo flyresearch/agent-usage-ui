@@ -36,6 +36,15 @@ export function fmtAgentLabel(agent: string): string {
     openclaw: "OpenClaw",
     workbuddy: "WorkBuddy",
     dsh: "DSH",
+    pi: "Pi",
+    opencode: "OpenCode",
+    kimi: "Kimi",
+    qwen: "Qwen Code",
+    grok: "Grok Build",
+    gemini: "Gemini CLI",
+    copilot: "GitHub Copilot",
+    cursor: "Cursor",
+    antigravity: "Antigravity IDE",
   };
   return map[agent] ?? agent;
 }
