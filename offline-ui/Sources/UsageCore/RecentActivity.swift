@@ -21,7 +21,7 @@ public struct RecentActivity: Codable, Sendable {
         var seen=Set<String>();var total:UInt64=0
         for bucket in buckets {
             guard bucket.timestamp>as_of-600,bucket.timestamp<=as_of,
-                  ["codex","claude","agy","hermes","openclaw","workbuddy","dsh"].contains(bucket.agent),
+                  SourceDraft.agents.contains(bucket.agent),
                   seen.insert("\(bucket.timestamp)|\(bucket.agent)").inserted else {throw UsageError.invalidSnapshot}
             let (next,overflow)=total.addingReportingOverflow(bucket.tokens);guard !overflow else {throw UsageError.overflow};total=next
         }

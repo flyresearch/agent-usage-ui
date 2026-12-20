@@ -76,7 +76,7 @@ public struct UsageSnapshot: Codable, Sendable {
         for row in snapshot.rows {
             if let hour=row.hour, !(0...23).contains(hour) || row.day == nil || row.time_basis != "event_timestamp" {throw UsageError.invalidSnapshot}
             if let role=row.execution_role, !["main","subagent"].contains(role) {throw UsageError.invalidSnapshot}
-            guard ids.contains(row.source_id), label(row.model), ["codex","claude","agy","hermes","openclaw","workbuddy","dsh"].contains(row.agent),
+            guard ids.contains(row.source_id), label(row.model), SourceDraft.agents.contains(row.agent),
                   row.day == nil ? ["unallocated","unallocated_interval"].contains(row.time_basis) : ["event_timestamp","aggregate_interval"].contains(row.time_basis) else {throw UsageError.invalidSnapshot}
             if let day = row.day {
                 guard day.utf8.count == 10, let date=formatter.date(from:day), formatter.string(from:date)==day else {throw UsageError.invalidSnapshot}

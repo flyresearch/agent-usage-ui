@@ -152,6 +152,20 @@ struct FleetConnectionSettings: View {
                 Text("选择 DeepSeek Harness 的 sessions 目录（默认 ~/.dsh/sessions）。")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            if let hint = [
+                "opencode-json": "选择 storage/message 目录。已迁移的消息会按 ID 去重。",
+                "opencode-sqlite": "选择 opencode.db 或 opencode-next.db 文件。",
+                "pi-jsonl": "选择 Pi 的 agent/sessions 目录。",
+                "kimi-jsonl": "选择 sessions 目录，只读取 wire.jsonl。",
+                "qwen-jsonl": "选择 projects 目录，只读取 chats 下的 JSONL。",
+                "grok-jsonl": "选择 sessions 目录，只读取 updates.jsonl。",
+                "gemini-chats": "选择 tmp 目录，只读取 chats 下的 JSON 和 JSONL。",
+                "copilot-otel": "选择 Copilot OTel JSONL 导出专用目录。",
+                "cursor-export": "选择只含一份 Cursor 用量导出的目录（JSON 或 CSV）。",
+                "antigravity-jsonl": "选择 IDE 已导出的用量 JSONL 目录。"
+            ][source.wrappedValue.adapter] {
+                Text(hint).font(.caption).foregroundStyle(.secondary)
+            }
             ForEach(source.wrappedValue.paths.indices, id: \.self) { index in
                 HStack {
                     Text(source.wrappedValue.paths[index]).font(.caption).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
@@ -160,7 +174,7 @@ struct FleetConnectionSettings: View {
                 }
             }
             HStack {
-                if !["hermes-sqlite", "openclaw-sqlite"].contains(source.wrappedValue.adapter) {
+                if !SourceDraft.databaseFiles.contains(source.wrappedValue.adapter) {
                     Button("选择日志目录…") { choose(directory: true) { source.wrappedValue.paths.append($0) } }
                 }
                 if source.wrappedValue.adapter.hasSuffix("-sqlite") {
@@ -171,6 +185,16 @@ struct FleetConnectionSettings: View {
     }
     private func adapterName(_ id: String) -> String {
         ["codex-jsonl": "Codex", "claude-jsonl": "Claude Code", "workbuddy-jsonl": "WorkBuddy",
+         "opencode-sqlite": "OpenCode (SQLite)",
+         "opencode-json": "OpenCode (legacy JSON)",
+         "pi-jsonl": "Pi",
+         "kimi-jsonl": "Kimi CLI / Kimi Code",
+         "qwen-jsonl": "Qwen Code",
+         "grok-jsonl": "Grok Build",
+         "gemini-chats": "Gemini CLI",
+         "copilot-otel": "GitHub Copilot (OTel)",
+         "cursor-export": "Cursor (JSON / CSV)",
+         "antigravity-jsonl": "Antigravity IDE (JSONL)",
          "dsh-jsonl": "DeepSeek Harness", "agy-sqlite": "Antigravity CLI", "hermes-sqlite": "Hermes",
          "openclaw-sqlite": "OpenClaw", "openclaw-codex-jsonl": "OpenClaw 专属 Codex 日志"][id] ?? id
     }

@@ -11,7 +11,11 @@ public struct SourceDraft: Identifiable, Sendable {
     public init(name: String = "source", adapter: String = "codex-jsonl", paths: [String] = []) {
         self.name = name; self.adapter = adapter; self.paths = paths
     }
-    public static let adapters = ["codex-jsonl", "claude-jsonl", "workbuddy-jsonl", "dsh-jsonl", "agy-sqlite", "hermes-sqlite", "openclaw-sqlite", "openclaw-codex-jsonl"]
+    public static let agents = ["codex", "claude", "agy", "hermes", "openclaw", "workbuddy", "dsh",
+                                "opencode", "pi", "kimi", "qwen", "grok", "gemini", "copilot", "cursor", "antigravity"]
+    public static let databaseFiles = ["hermes-sqlite", "openclaw-sqlite", "opencode-sqlite"]
+    public static let adapters = ["codex-jsonl", "claude-jsonl", "workbuddy-jsonl", "dsh-jsonl", "agy-sqlite", "hermes-sqlite", "openclaw-sqlite", "openclaw-codex-jsonl",
+        "opencode-sqlite", "opencode-json", "pi-jsonl", "kimi-jsonl", "qwen-jsonl", "grok-jsonl", "gemini-chats", "copilot-otel", "cursor-export", "antigravity-jsonl"]
 }
 public struct AliasDraft: Identifiable, Sendable {
     public var id = UUID()
@@ -212,7 +216,7 @@ public enum ConfigurationEditor {
                         guard path.hasPrefix("/"), validPath(path) else { throw ConfigurationEditError.invalid }
                         var directory: ObjCBool = false
                         guard FileManager.default.fileExists(atPath: path, isDirectory: &directory), FileManager.default.isReadableFile(atPath: path) else { throw ConfigurationEditError.sourceMissing }
-                        let database = ["hermes-sqlite", "openclaw-sqlite"].contains(source.adapter)
+                        let database = SourceDraft.databaseFiles.contains(source.adapter)
                         guard database ? !directory.boolValue : source.adapter == "agy-sqlite" || directory.boolValue else { throw ConfigurationEditError.invalid }
                         let root = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardized.path
                         guard !roots.contains(where: { $0 == root || $0.hasPrefix(root + "/") || root.hasPrefix($0 + "/") }) else { throw ConfigurationEditError.invalid }

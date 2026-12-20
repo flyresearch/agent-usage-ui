@@ -90,12 +90,16 @@ enum FleetProjectionCheck {
             let wbGraph=try await source.projectGraph(.local(wb),year:nil)
             let wbModels=try await source.projectModels(.local(wb),year:nil)
             guard wbGraph.summary.clients.contains("workbuddy"),wbModels.entries.contains(where:{$0.client=="workbuddy" && $0.total==100}),wbGraph.contributions[0].totals.messages==3 else {throw FleetSourceError.unavailable}
-            var dshFixture=fixture
-            var dshRows=fixture["rows"] as! [[String:Any]]
-            dshRows[0]["agent"]="dsh";dshFixture["rows"]=dshRows
-            let dsh=try UsageSnapshot.decode(JSONSerialization.data(withJSONObject:dshFixture))
-            let dshGraph=try await source.projectGraph(.local(dsh),year:nil)
-            guard dshGraph.summary.clients.contains("dsh"),dshGraph.contributions[0].totals.tokens==100 else {throw FleetSourceError.unavailable}
+            for agent in SourceDraft.agents {
+                var clientFixture = fixture
+                var clientRows = fixture["rows"] as! [[String:Any]]
+                clientRows[0]["agent"] = agent
+                clientFixture["rows"] = clientRows
+                let sample = try UsageSnapshot.decode(JSONSerialization.data(withJSONObject: clientFixture))
+                let graph = try await source.projectGraph(.local(sample), year: nil)
+                guard graph.summary.clients.contains(agent), graph.contributions[0].totals.tokens == 100
+                else { throw FleetSourceError.unavailable }
+            }
             var analysis=fixture
             var analysisRows=fixture["rows"] as! [[String:Any]]
             analysisRows[0]["hour"]=8;analysisRows[0]["execution_role"]="main"
@@ -205,7 +209,7 @@ extension FleetProjectionCheck {
     /// Render the production selector with synthetic IDs, without launching the
     /// app runtime or reading provider snapshots. Useful for visual layout QA.
     @MainActor static func renderSources(directory:String) -> Int32 {
-        let clients=["agy","codex","claude","hermes","openclaw","workbuddy","dsh"]
+        let clients=SourceDraft.agents
         do {
             for dark in [false,true] {
                 for selected in ["overview","claude"] {

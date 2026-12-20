@@ -561,7 +561,7 @@ No row is waived merely because this installation has not used it yet.
 
 | ID | Capability to retain | Present state / gap | Acceptance evidence |
 |---|---|---|---|
-| R01 | All upstream supported usage sources | Native: original 42-client engine registry at 2d64ec4 restored, including DSH; fleet: seven independent collector families, including DSH JSONL (`dsh-jsonl`, p2b-21). Live qualification is source-specific | One row per upstream source with format/revision, actual adapter tests and qualification status; icon/registry presence is not parser support |
+| R01 | All upstream supported usage sources | Native: original 42-client engine registry at 2d64ec4 restored, including DSH; fleet: sixteen independent collector families including three offline imports (p2b-22). Live qualification is source-specific | One row per upstream source with format/revision, actual adapter tests and qualification status; icon/registry presence is not parser support |
 | R02 | Source discovery, additional roots, import/sync workflows | Partial: explicit local/SSH configuration works; upstream discovery and import paths need classification | Bounded discovery, preview/selection, overlap rejection, errors and source-specific import checks |
 | R03 | Tokens, metered calls, models, costs and date attribution | Partial: known totals and estimates implemented; original counts/attribution may differ | Reconciliation fixtures and real-source comparisons; distinguish estimates, billed spend, unknown counts and missing dates |
 | R04 | Overview, models, daily/monthly/hourly, Stats and Agents lenses | Partial: all tabs exist; some data dimensions are narrower | Every metric/filter/drilldown mapped to a real data path; no placeholder values presented as measured values |
@@ -936,27 +936,27 @@ separate contract and is not inferred from native availability.
 
 | Source ID | Native engine path | Independent fleet collector |
 |---|---|---|
-| `opencode` | Local parser | Not implemented |
+| `opencode` | Local parser | `opencode-sqlite` / `opencode-json` (p2b-22) |
 | `claude` | Local parser | Claude JSONL |
 | `codex` | Local parser | Codex JSONL |
-| `cursor` | Import/sync | Not implemented |
-| `gemini` | Local parser | Not implemented |
+| `cursor` | Import/sync | `cursor-export` (p2b-22) |
+| `gemini` | Local parser | `gemini-chats` (p2b-22) |
 | `amp` | Local parser | Not implemented |
 | `droid` | Local parser | Not implemented |
 | `openclaw` | Local parser | OpenClaw SQLite / dedicated Codex |
-| `pi` | Local parser | Not implemented |
-| `kimi` | Local parser | Not implemented |
-| `qwen` | Local parser | Not implemented |
+| `pi` | Local parser | `pi-jsonl` (p2b-22) |
+| `kimi` | Local parser | `kimi-jsonl` (p2b-22) |
+| `qwen` | Local parser | `qwen-jsonl` (p2b-22) |
 | `roocode` | Local parser | Not implemented |
 | `kilocode` | Local parser | Not implemented |
 | `mux` | Local parser | Not implemented |
 | `kilo` | Local parser | Not implemented |
 | `crush` | Local parser | Not implemented |
 | `hermes` | Local parser | Hermes SQLite |
-| `copilot` | Local parser | Not implemented |
+| `copilot` | Local parser | `copilot-otel` (p2b-22) |
 | `goose` | Local parser | Not implemented |
 | `codebuff` | Local parser | Not implemented |
-| `antigravity` | Local parser | Not implemented |
+| `antigravity` | Local parser | `antigravity-jsonl` (p2b-22) |
 | `zed` | Local parser | Not implemented |
 | `kiro` | Local parser | Not implemented |
 | `trae` | Local parser | Not implemented |
@@ -966,7 +966,7 @@ separate contract and is not inferred from native availability.
 | `jcode` | Local parser | Not implemented |
 | `micode` | Local parser | Not implemented |
 | `gjc` | Local parser | Not implemented |
-| `grok` | Local parser | Not implemented |
+| `grok` | Local parser | `grok-jsonl` (p2b-22) |
 | `junie` | Local parser | Not implemented |
 | `opencodereview` | Local parser | Not implemented |
 | `zcode` | Local parser | Not implemented |
@@ -979,6 +979,11 @@ separate contract and is not inferred from native availability.
 | `omp` | Local parser | Not implemented |
 | `dsh` | Local parser | DSH JSONL (`dsh-jsonl`, p2b-21) |
 | `workbuddy` | Not in the pinned upstream engine | WorkBuddy JSONL |
+
+The p2b-22 fleet paths need an updated collector on each configured host.
+Copilot uses exported chat spans, Cursor reads one JSON or CSV export per
+source, and Antigravity IDE reads exported usage JSONL. The editor does not
+enable capture or sync. Format support does not imply live qualification.
 
 The native quota table contains Codex, Claude, Antigravity, Copilot, Grok,
 Grok Bot, Kiro and OpenCode. These are restored upstream integrations, distinct

@@ -27,6 +27,23 @@ func decodeFleet(_ value:[String:Any]) throws ->FleetSnapshot {try FleetSnapshot
     static func main() throws {
         var passed=0;var failures=[String]()
         func check(_ name:String,_ body:() throws ->Void) {do {try body();passed+=1} catch {failures.append(name)}}
+        check("fleet_harness_rows_and_activity") {
+            for agent in ["opencode", "pi", "kimi", "qwen", "grok", "gemini", "copilot", "cursor", "antigravity"] {
+                var sample = fixture()
+                var rows = sample["rows"] as! [[String:Any]]
+                rows[0]["agent"] = agent
+                sample["rows"] = rows
+                sample["recent_activity"] = [
+                    "window_seconds": 600, "as_of": 1767225600, "coverage_complete": false,
+                    "unlocated_records": 0, "future_records": 0, "unsupported_sources": [],
+                    "buckets": [["timestamp": 1767225599, "agent": agent, "tokens": 115,
+                                 "messages": ["known": 1, "complete": true]]]
+                ] as [String:Any]
+                let decoded = try decode(sample)
+                try require(decoded.recent_activity?.buckets.first?.agent == agent)
+                try require(decoded.selected(agent: agent).count == 1)
+            }
+        }
         check("background_collection_respects_opt_out_and_cadence") {
             var config=CollectorSettings(executable:"/fixture/collector",configuration:"/fixture/config",stateDirectory:"/fixture/state")
             let last=Date(timeIntervalSince1970:1000)
