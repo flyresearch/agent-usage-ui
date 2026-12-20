@@ -1282,3 +1282,5 @@ and return the effective version, exact reference and estimated USD.
 compare these on each installed OS before and after a manual refresh, restart
 offline and verify the same version and estimate. Record the first actual
 daily check, failure recovery and any version drift independently of build tests.
+
+The installed `--fleet-report-check` compares projected costs against the active PriceStore catalog and reports its version. The active catalog excludes expired prices even if the bundled version matches.

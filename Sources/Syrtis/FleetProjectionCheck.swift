@@ -191,7 +191,9 @@ extension FleetProjectionCheck {
             let graph=try await source.projectGraph(.fleet(fleet),year:nil)
             let models=try await source.projectModels(.fleet(fleet),year:nil)
             let rows=fleet.selected();let count=try MessageCount.total(rows)
-            let cost=try PriceCatalog.bundled().summary(rows)
+            // Projection excludes expired rates, even when the bundled version is current.
+            guard let catalog = PriceStore.shared?.snapshot().catalog else { throw FleetSourceError.unavailable }
+            let cost = try catalog.summary(rows)
             guard UInt64(graph.summary.totalTokens)==(try fleet.totals?.total),models.totalMessages==Int(exactly:count.known),abs(models.totalCost-(cost.doubleValue ?? 0))<0.000001 else {throw FleetSourceError.unavailable}
             let hours=try await source.projectHourly(.fleet(fleet),year:nil,clients:nil)
             let agents=try await source.projectAgents(.fleet(fleet),year:nil,clients:nil)
