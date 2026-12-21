@@ -22,6 +22,7 @@ URLS = {
     "openai": "https://developers.openai.com/api/docs/pricing",
     "claude": "https://platform.claude.com/docs/en/about-claude/pricing",
     "google": "https://ai.google.dev/gemini-api/docs/pricing",
+    "deepseek": "https://api-docs.deepseek.com/quick_start/pricing/",
 }
 FIELDS = ("input", "cache_read", "cache_write", "output", "reasoning")
 PREFIX = {
@@ -41,6 +42,10 @@ REVIEW = {
         "gemini-4-neon",
         "gemini-helium",
         "gemini-4-hydrogen",
+    ),
+    "deepseek": (
+        "deepseek-flash",
+        "deepseek-v4-pro",
     ),
 }
 CHANNEL = BASE.with_name("price-channel.json")
@@ -205,6 +210,48 @@ def official(key, text):
                 require(model_id not in required)
                 continue
             rows.append((model_id, *parsed))
+    elif key == "deepseek":
+        table = text.split("<table", 1)[1].split("</table>", 1)[0]
+        table_rows = [
+            _row_cells(r) for r in re.findall(r"<tr\b[^>]*>(.*?)</tr>", table, re.S)
+        ]
+        require(bool(table_rows) and table_rows[0][0] == "MODEL" and len(table_rows[0]) >= 2)
+        models = [re.sub(r"\s*\(\d+\)$", "", c).strip() for c in table_rows[0][1:]]
+        require(all(re.fullmatch(LABEL, m) for m in models))
+        peak = {}
+        current_metric = None
+        for r in table_rows[1:]:
+            for label in (
+                "1M INPUT TOKENS (CACHE HIT)",
+                "1M INPUT TOKENS (CACHE MISS)",
+                "1M OUTPUT TOKENS",
+            ):
+                if label in r:
+                    current_metric = label
+            if current_metric and "PEAK" in r:
+                idx = r.index("PEAK")
+                values = r[idx + 1 :]
+                require(len(values) == len(models))
+                peak[current_metric] = values
+                current_metric = None
+        require(
+            set(peak)
+            == {
+                "1M INPUT TOKENS (CACHE HIT)",
+                "1M INPUT TOKENS (CACHE MISS)",
+                "1M OUTPUT TOKENS",
+            }
+        )
+        for col, m in enumerate(models):
+            rows.append(
+                (
+                    m,
+                    peak["1M INPUT TOKENS (CACHE MISS)"][col],
+                    peak["1M INPUT TOKENS (CACHE HIT)"][col],
+                    None,
+                    peak["1M OUTPUT TOKENS"][col],
+                )
+            )
     else:
         if key == "openai":
             blocks = html.unescape(text).split(

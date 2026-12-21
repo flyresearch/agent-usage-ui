@@ -43,7 +43,7 @@ jobs:
                   print("-", name, "FAILED:", source["error"])
               else:
                   print("-", name, source.get("counts", {}))
-          for name in ("openai", "claude", "google"):
+          for name in ("openai", "claude", "google", "deepseek"):
               models = report["sources"].get(name, {}).get("models", {})
               new = sorted(m for m, info in models.items() if info["status"] == "new")
               changed = sorted(m for m, info in models.items() if info["status"] == "changed")
