@@ -14,7 +14,11 @@ public struct SourceDraft: Identifiable, Sendable {
     public static let agents = ["codex", "claude", "agy", "hermes", "openclaw", "workbuddy", "dsh",
                                 "opencode", "pi", "kimi", "qwen", "grok", "gemini", "copilot", "cursor", "antigravity"]
     public static let databaseFiles = ["hermes-sqlite", "openclaw-sqlite", "opencode-sqlite"]
-    public static let automaticAdapters = ["pi-auto", "opencode-auto", "kimi-auto"]
+    /// Collector 0.2.2 directory rules. Each expands at refresh into one source
+    /// per matched session root, named `<name>.<8 hex>`; `paths` are extra scan
+    /// roots (single-component `*`/`?` wildcards allowed), not session roots.
+    public static let ruleAdapters = ["codex-auto", "claude-auto"]
+    public static let automaticAdapters = ["pi-auto", "opencode-auto", "kimi-auto"] + ruleAdapters
     public static let adapters = automaticAdapters + ["codex-jsonl", "claude-jsonl", "workbuddy-jsonl", "dsh-jsonl", "agy-sqlite", "hermes-sqlite", "openclaw-sqlite", "openclaw-codex-jsonl",
         "opencode-sqlite", "opencode-json", "pi-jsonl", "kimi-jsonl", "qwen-jsonl", "grok-jsonl", "gemini-chats", "copilot-otel", "cursor-export", "antigravity-jsonl"]
 }
@@ -215,6 +219,21 @@ public enum ConfigurationEditor {
                 var roots = [String]()
                 for source in host.sources {
                     guard label(source.name), SourceDraft.adapters.contains(source.adapter), SourceDraft.automaticAdapters.contains(source.adapter) || !source.paths.isEmpty else { throw ConfigurationEditError.invalid }
+                    if SourceDraft.ruleAdapters.contains(source.adapter) {
+                        // Expanded IDs append ".<8 hex>" within the 64-byte label limit;
+                        // the collector accepts one source per rule and checks overlaps
+                        // only after expansion, so scan roots skip the check below.
+                        guard source.name.utf8.count <= 55,
+                              host.sources.filter({ $0.adapter == source.adapter }).count == 1 else { throw ConfigurationEditError.invalid }
+                        for path in source.paths {
+                            guard path.hasPrefix("/"), validPath(path) else { throw ConfigurationEditError.invalid }
+                            if path.contains("*") || path.contains("?") { continue }
+                            var directory: ObjCBool = false
+                            guard FileManager.default.fileExists(atPath: path, isDirectory: &directory), FileManager.default.isReadableFile(atPath: path) else { throw ConfigurationEditError.sourceMissing }
+                            guard directory.boolValue else { throw ConfigurationEditError.invalid }
+                        }
+                        continue
+                    }
                     for path in source.paths {
                         guard path.hasPrefix("/"), validPath(path) else { throw ConfigurationEditError.invalid }
                         var directory: ObjCBool = false

@@ -20,6 +20,31 @@ func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
             try rejects { try ConfigurationEditor.validate(draft) }
         }
     }
+    check("rule_discovery_sources_take_scan_roots") {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let scan = root.appendingPathComponent("scan"), sessions = scan.appendingPathComponent("tool/codex/sessions")
+        try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let settings = CollectorSettings(executable: "/bin/echo", configuration: root.appendingPathComponent("config.json").path, stateDirectory: root.path)
+        var host = HostDraft(name: "fixture", executable: "/bin/echo")
+        // A scan root may contain a manual source's root; the collector keeps
+        // that root with the manual source after expansion.
+        host.sources = [SourceDraft(name: "codex", adapter: "codex-auto", paths: [scan.path, root.path + "/*/tool"]),
+                        SourceDraft(name: "claude", adapter: "claude-auto"),
+                        SourceDraft(name: "manual", adapter: "codex-jsonl", paths: [sessions.path])]
+        try ConfigurationEditor.validate(ConfigurationDraft(settings: settings, hosts: [host]))
+        var invalid = host; invalid.sources[0].name = String(repeating: "c", count: 56)
+        try rejects { try ConfigurationEditor.validate(ConfigurationDraft(settings: settings, hosts: [invalid])) }
+        invalid = host; invalid.sources[1].adapter = "codex-auto"
+        try rejects { try ConfigurationEditor.validate(ConfigurationDraft(settings: settings, hosts: [invalid])) }
+        invalid = host; invalid.sources[0].paths = ["relative/root"]
+        try rejects { try ConfigurationEditor.validate(ConfigurationDraft(settings: settings, hosts: [invalid])) }
+        invalid = host; invalid.sources[0].paths = [sessions.appendingPathComponent("missing").path]
+        do { try ConfigurationEditor.validate(ConfigurationDraft(settings: settings, hosts: [invalid])); throw CheckFailure.failed }
+        catch ConfigurationEditError.sourceMissing {}
+        invalid = host; invalid.sources[0].adapter = "codex-magpie-auto"
+        try rejects { try ConfigurationEditor.validate(ConfigurationDraft(settings: settings, hosts: [invalid])) }
+    }
     check("model_ids_are_distinct_from_host_labels") {
         var value = fixture()
         var rows = value["rows"] as! [[String:Any]]
@@ -182,6 +207,27 @@ func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
             let saved = try ConfigurationEditor.read(URL(fileURLWithPath:prepared.settings.configuration))
             let object = try JSONSerialization.jsonObject(with:saved) as? [String:Any]
             try require(object != nil && object?["model_name_policy"] == nil)
+        }
+        check("rule_discovery_expands_extra_roots_through_actual_collector") {
+            // The app's collector always sees the real HOME; assert only on the
+            // fixture root so this holds on machines with or without sessions.
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
+            let day = root.appendingPathComponent("extra/tool/codex/sessions/2026/01/01")
+            try FileManager.default.createDirectory(at: day, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let usage = #"{"input_tokens":10,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":2,"reasoning_output_tokens":0,"total_tokens":12}"#
+            let rows = [#"{"type":"turn_context","payload":{"turn_id":"ui-turn","model":"ui-fixture-model"}}"#,
+                #"{"type":"token_usage_record","timestamp":"2026-01-01T00:00:00Z","payload":{"thread_id":"ui-thread","turn_id":"ui-turn","session_id":"ui-session","root_turn_id":"ui-turn","response_id":"ui-response","usage":\#(usage),"turn_token_usage":\#(usage),"thread_token_usage":\#(usage)}}"#]
+            try Data((rows.joined(separator: "\n") + "\n").utf8).write(to: day.appendingPathComponent("rollout-2026-01-01T00-00-00-ui.jsonl"))
+            let settings = CollectorSettings(executable: binary, configuration: "", stateDirectory: root.appendingPathComponent("state").path)
+            var host = HostDraft(name: "fixture", executable: binary)
+            host.sources = [SourceDraft(name: "codex", adapter: "codex-auto", paths: [root.appendingPathComponent("*").path])]
+            let prepared = try ConfigurationEditor.prepare(ConfigurationDraft(settings: settings, hosts: [host]), root: root.appendingPathComponent("candidate"))
+            guard case .local(let snapshot) = prepared.result else { throw CheckFailure.failed }
+            let fixture = snapshot.rows.filter { $0.model == "ui-fixture-model" }
+            try require(fixture.count == 1 && fixture[0].agent == "codex" && (try fixture[0].tokens.total) == 12)
+            let id = fixture[0].source_id
+            try require(id.hasPrefix("codex.") && id.utf8.count == 14 && snapshot.sources.contains { $0.source_id == id && $0.files == 1 })
         }
         check("fleet_automatic_reuse_and_manual_refresh") {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

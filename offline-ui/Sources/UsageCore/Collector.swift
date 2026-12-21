@@ -124,7 +124,7 @@ public enum LocalCollector {
         let process=Process();process.executableURL=URL(fileURLWithPath:settings.executable);process.arguments=arguments
         var environment=["HOME":NSHomeDirectory(),"TMPDIR":NSTemporaryDirectory(),"PATH":"/usr/bin:/bin"]
         if let command = arguments.first, ["collect", "fleet-sync", "discover"].contains(command) {
-            for name in ["KIMI_CODE_HOME", "KIMI_SHARE_DIR"] {
+            for name in ["KIMI_CODE_HOME", "KIMI_SHARE_DIR", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME"] {
                 environment[name] = ProcessInfo.processInfo.environment[name]
             }
         }

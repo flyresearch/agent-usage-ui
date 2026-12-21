@@ -4,7 +4,7 @@ id: offline-agent-usage
 kind: canonical
 scope: repository
 read_when: changing the isolated local collector UI
-last_verified: 2026-12-19
+last_verified: 2026-12-21
 sources: ["offline-ui/Sources/UsageCore/PriceUpdates.swift", "windows-ui/src-tauri/src/price_updates.rs", "scripts/pricing_audit.py", "Sources/Syrtis/NativeClaudeBridge.swift", "Sources/Syrtis/AgentUsageMode.swift", "Sources/Syrtis/AgentUsagePreferencesMigration.swift", "crates/tb_core_ffi/src/runtime_identity.rs", "crates/tb_core_ffi/src/native_history_import.rs", "offline-ui/Package.swift", "offline-ui/Sources/UsageCore/Snapshot.swift", "offline-ui/Sources/UsageCore/Fleet.swift", "offline-ui/Sources/UsageCore/Collector.swift", "offline-ui/Sources/AgentUsage/App.swift", "offline-ui/Sources/AgentUsage/DashboardView.swift", "offline-ui/scripts/bundle.sh", "Makefile", "offline-ui/Sources/UsageCore/CoverageDiagnostics.swift", "offline-ui/Sources/UsageCore/ConfigurationEditor.swift", "Sources/Syrtis/FleetCoverageView.swift", "Sources/Syrtis/FleetConnectionSettings.swift", "Sources/Syrtis/FleetLiveViews.swift", "offline-ui/Sources/UsageCore/CodexQuota.swift", "offline-ui/Sources/UsageCore/AgyQuota.swift", "crates/tb_core_ffi/src/agent_antigravity_direct.rs", "Sources/Syrtis/FleetUsageDataSource.swift", "offline-ui/Sources/UsageCore/RecentActivity.swift", "offline-ui/Sources/UsageCore/ClaudeQuota.swift", "scripts/claude-statusline-bridge.py", "scripts/test_claude_statusline_bridge.py", "offline-ui/Sources/UsageCore/NativeQuotaHistory.swift", "offline-ui/Tests/UsageCoreTests/QuotaHistoryChecks.swift", "Sources/Syrtis/FleetQuotaPolicy.swift", "Sources/Syrtis/FleetQuotaDisplaySettings.swift", "Sources/Syrtis/QuotaSelectionPolicy.swift", "Sources/Syrtis/TrayIcons.swift", "Sources/Syrtis/UpdaterService.swift", "Sources/Syrtis/ClientTray.swift", "Sources/Syrtis/FleetRuntime.swift", "Sources/Syrtis/FleetPresentation.swift", "Sources/Syrtis/FleetPresentationCheck.swift", "Sources/Syrtis/Views/StatsView.swift", "offline-ui/Sources/UsageCore/QuotaHistoryPresentation.swift", "offline-ui/Tests/UsageCoreTests/QuotaPresentationChecks.swift", "Sources/Syrtis/FleetFailureAlert.swift"]
 ---
 
@@ -937,8 +937,8 @@ separate contract and is not inferred from native availability.
 | Source ID | Native engine path | Independent fleet collector |
 |---|---|---|
 | `opencode` | Local parser | `opencode-sqlite` / `opencode-json` (p2b-22) |
-| `claude` | Local parser | Claude JSONL |
-| `codex` | Local parser | Codex JSONL |
+| `claude` | Local parser | Claude JSONL, `claude-auto` (collector 0.2.2) |
+| `codex` | Local parser | Codex JSONL, `codex-auto` (collector 0.2.2) |
 | `cursor` | Import/sync | `cursor-export` (p2b-22) |
 | `gemini` | Local parser | `gemini-chats` (p2b-22) |
 | `amp` | Local parser | Not implemented |
@@ -985,6 +985,36 @@ at each refresh. Use it in place of overlapping `kimi-jsonl` paths. The collecto
 attributes nested step events to the recorded model and reconciles subagent
 summaries against child wires. Historical calls with no model evidence remain
 unknown. The source picker does not install, upgrade or migrate either CLI.
+
+Collector 0.2.2 adds the directory-rule sources `codex-auto` and
+`claude-auto`. The editor offers them as Codex and Claude Code automatic
+sources. At each refresh the collector looks for session directories under
+HOME and the agent override directories by their layout, not by tool name.
+Codex roots are `sessions/YYYY/MM/DD/rollout-*`; Claude roots are
+`projects/*/*.jsonl` under a `.claude*` directory. A tool's separate
+`CODEX_HOME` is therefore found without a hand-written path.
+
+Each matched root becomes its own source named `<name>.<8 hex>`. The suffix is
+derived from the root's HOME-relative path, so dashboards can tell roots apart
+without exposing paths. A root that an existing manual source already lists
+stays with that source and keeps its label.
+
+- **Extra paths:** optional scan roots, not session roots. Literal paths must
+  be existing directories. Single-component `*`/`?` wildcards are left for the
+  collector to resolve.
+- **Editor checks:** these paths skip the editor's own nesting check, because
+  the collector rejects overlaps only after expansion. The editor allows one
+  source per rule and names of at most 55 bytes, which keeps expanded labels
+  within 64.
+- **Environment:** `collect`, `fleet-sync` and `discover` inherit `CODEX_HOME`,
+  `CLAUDE_CONFIG_DIR`, `XDG_DATA_HOME` and `XDG_CONFIG_HOME` from the app when
+  set. An app launched from Finder usually has none of them.
+- **Missing roots:** a rule source that finds nothing makes the refresh fail
+  with `source_missing`.
+- **Compatibility:** the 0.2.1 `codex-magpie-auto` adapter is not offered.
+  Older collectors reject the new adapters, so upgrade every source collector
+  first. Snapshot readers, including the Windows fleet reader, need no change
+  because expanded IDs are ordinary source labels.
 
 Starting with collector r24, the local editor also offers `pi-auto` and
 `opencode-auto`. Each refresh resolves the standard session roots and the
