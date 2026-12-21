@@ -164,6 +164,13 @@ struct FleetConnectionSettings: View {
                 "opencode-sqlite": "选择 opencode.db 或 opencode-next.db 文件。",
                 "pi-jsonl": "选择 Pi 的 agent/sessions 目录。",
                 "kimi-auto": "每次采集查找 Kimi CLI 与 Kimi Code 的会话，包括子代理和自定义数据目录。",
+                "qwen-auto": "每次采集查找 ~/.qwen/projects。可另加 projects 目录。",
+                "grok-auto": "每次采集查找 ~/.grok/sessions。可另加 sessions 目录。",
+                "gemini-auto": "每次采集查找 ~/.gemini/tmp。可另加 tmp 目录。",
+                "dsh-auto": "每次采集查找 ~/.dsh/sessions 和 DSH_HOME 下的 sessions。可另加 sessions 目录。",
+                "workbuddy-auto": "每次采集查找 ~/.workbuddy/projects 和 ~/.codebuddy/projects。可另加 projects 目录。",
+                "agy-auto": "每次采集查找 ~/.gemini/antigravity-cli/conversations。可另加会话目录或数据库。",
+                "hermes-auto": "每次采集查找 ~/.hermes/state.db。可另加 state.db。",
                 "codex-auto": "每次采集按目录结构查找 HOME 及 CODEX_HOME 下的 Codex 会话目录（含其他工具的独立 CODEX_HOME）。每个目录单独成为“名称.哈希”来源；已手动配置的目录保留原来源。可另加查找根目录。",
                 "claude-auto": "每次采集按目录结构查找 HOME 及 CLAUDE_CONFIG_DIR 下的 Claude Code projects 目录（含 .claude-* 多账号目录）。每个目录单独成为“名称.哈希”来源；已手动配置的目录保留原来源。可另加查找根目录。",
                 "kimi-jsonl": "选择 sessions 目录，只读取 wire.jsonl。",
@@ -186,10 +193,10 @@ struct FleetConnectionSettings: View {
             HStack {
                 if SourceDraft.ruleAdapters.contains(source.wrappedValue.adapter) {
                     Button("添加查找根目录…") { choose(directory: true) { source.wrappedValue.paths.append($0) } }
-                } else if !SourceDraft.databaseFiles.contains(source.wrappedValue.adapter) {
+                } else if !SourceDraft.databaseFiles.contains(SourceDraft.pathKind(source.wrappedValue.adapter)) {
                     Button("选择日志目录…") { choose(directory: true) { source.wrappedValue.paths.append($0) } }
                 }
-                if source.wrappedValue.adapter.hasSuffix("-sqlite") || source.wrappedValue.adapter == "opencode-auto" {
+                if SourceDraft.pathKind(source.wrappedValue.adapter).hasSuffix("-sqlite") || source.wrappedValue.adapter == "opencode-auto" {
                     Button("选择数据库…") { choose(directory: false) { source.wrappedValue.paths.append($0) } }
                 }
             }
@@ -202,6 +209,13 @@ struct FleetConnectionSettings: View {
          "opencode-json": "OpenCode (legacy JSON)",
          "pi-jsonl": "Pi",
          "kimi-auto": "Kimi Code（自动发现）",
+         "qwen-auto": "Qwen Code（自动发现）",
+         "grok-auto": "Grok Build（自动发现）",
+         "gemini-auto": "Gemini CLI（自动发现）",
+         "dsh-auto": "DeepSeek Harness（自动发现）",
+         "workbuddy-auto": "WorkBuddy（自动发现）",
+         "agy-auto": "Antigravity CLI（自动发现）",
+         "hermes-auto": "Hermes（自动发现）",
          "codex-auto": "Codex（按目录规则自动发现）",
          "claude-auto": "Claude Code（按目录规则自动发现）",
          "kimi-jsonl": "Kimi CLI / Kimi Code",

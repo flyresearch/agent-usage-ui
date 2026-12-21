@@ -18,7 +18,15 @@ public struct SourceDraft: Identifiable, Sendable {
     /// per matched session root, named `<name>.<8 hex>`; `paths` are extra scan
     /// roots (single-component `*`/`?` wildcards allowed), not session roots.
     public static let ruleAdapters = ["codex-auto", "claude-auto"]
-    public static let automaticAdapters = ["pi-auto", "opencode-auto", "kimi-auto"] + ruleAdapters
+    /// Collector 0.2.6 fixed-location sources and the manual adapter each is
+    /// read as once found; extra paths follow that adapter's path kind.
+    public static let readAs = ["qwen-auto": "qwen-jsonl", "grok-auto": "grok-jsonl", "gemini-auto": "gemini-chats",
+                                "dsh-auto": "dsh-jsonl", "workbuddy-auto": "workbuddy-jsonl", "agy-auto": "agy-sqlite",
+                                "hermes-auto": "hermes-sqlite"]
+    public static let automaticAdapters = ["pi-auto", "opencode-auto", "kimi-auto", "qwen-auto", "grok-auto", "gemini-auto",
+                                           "dsh-auto", "workbuddy-auto", "agy-auto", "hermes-auto"] + ruleAdapters
+    /// The adapter whose path rules apply to a source.
+    public static func pathKind(_ adapter: String) -> String { readAs[adapter] ?? adapter }
     public static let adapters = automaticAdapters + ["codex-jsonl", "claude-jsonl", "workbuddy-jsonl", "dsh-jsonl", "agy-sqlite", "hermes-sqlite", "openclaw-sqlite", "openclaw-codex-jsonl",
         "opencode-sqlite", "opencode-json", "pi-jsonl", "kimi-jsonl", "qwen-jsonl", "grok-jsonl", "gemini-chats", "copilot-otel", "cursor-export", "antigravity-jsonl"]
 }
@@ -238,8 +246,9 @@ public enum ConfigurationEditor {
                         guard path.hasPrefix("/"), validPath(path) else { throw ConfigurationEditError.invalid }
                         var directory: ObjCBool = false
                         guard FileManager.default.fileExists(atPath: path, isDirectory: &directory), FileManager.default.isReadableFile(atPath: path) else { throw ConfigurationEditError.sourceMissing }
-                        let database = SourceDraft.databaseFiles.contains(source.adapter)
-                        guard database ? !directory.boolValue : ["agy-sqlite", "opencode-auto"].contains(source.adapter) || directory.boolValue else { throw ConfigurationEditError.invalid }
+                        let kind = SourceDraft.pathKind(source.adapter)
+                        let database = SourceDraft.databaseFiles.contains(kind)
+                        guard database ? !directory.boolValue : ["agy-sqlite", "opencode-auto"].contains(kind) || directory.boolValue else { throw ConfigurationEditError.invalid }
                         let root = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardized.path
                         guard !roots.contains(where: { $0 == root || $0.hasPrefix(root + "/") || root.hasPrefix($0 + "/") }) else { throw ConfigurationEditError.invalid }
                         roots.append(root)

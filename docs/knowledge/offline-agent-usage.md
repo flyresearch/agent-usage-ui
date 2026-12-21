@@ -1016,6 +1016,19 @@ stays with that source and keeps its label.
   first. Snapshot readers, including the Windows fleet reader, need no change
   because expanded IDs are ordinary source labels.
 
+Collector 0.2.6 adds fixed-location automatic sources for seven more
+harnesses, and the editor offers them: `qwen-auto`, `grok-auto`,
+`gemini-auto`, `dsh-auto`, `workbuddy-auto`, `agy-auto` and `hermes-auto`.
+Each is read as its manual adapter once found, so an extra path follows that
+adapter's kind (a Hermes path is a `state.db` file, an agy path a directory
+or database, the others directories). OpenClaw and the export importers stay
+manual. From 0.2.5 an automatic source that finds nothing is reported `empty`
+instead of failing the host, and from 0.2.6 that is not a coverage gap, so
+every automatic source can be enabled on a new host before first use. The
+app passes `DSH_HOME` to `collect`, `fleet-sync` and `discover` along with the
+other override variables. Upgrade every source collector to 0.2.6 before
+saving these adapters; older collectors reject them.
+
 Starting with collector r24, the local editor also offers `pi-auto` and
 `opencode-auto`. Each refresh resolves the standard session roots and the
 collector process's environment overrides, plus any explicit extra paths.

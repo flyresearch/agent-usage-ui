@@ -9,7 +9,9 @@ func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
         let url = dir.appendingPathComponent("config.json")
         let settings = CollectorSettings(executable: "/bin/echo", configuration: url.path, stateDirectory: dir.path)
         for mode in ["explicit", "passthrough"] {
-            let sources = ["pi-auto", "opencode-auto", "kimi-auto"].map { ["id": $0, "adapter": $0, "paths": []] as [String:Any] }
+            let sources = SourceDraft.automaticAdapters.filter { !SourceDraft.ruleAdapters.contains($0) }
+                .map { ["id": $0, "adapter": $0, "paths": []] as [String:Any] }
+            try require(sources.count == 10)
             let config: [String:Any] = ["schema_version":1, "host_id":"fixture", "sources":sources,
                                         "model_name_policy":["mode":mode]]
             try JSONSerialization.data(withJSONObject: config).write(to:url)
@@ -19,6 +21,26 @@ func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
             draft.hosts[0].sources[0].adapter = "pi-jsonl"
             try rejects { try ConfigurationEditor.validate(draft) }
         }
+    }
+    check("fixed_automatic_sources_follow_read_adapter_paths") {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let logs = root.appendingPathComponent("logs"), db = root.appendingPathComponent("state.db")
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        try Data().write(to: db)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let settings = CollectorSettings(executable: "/bin/echo", configuration: root.appendingPathComponent("config.json").path, stateDirectory: root.path)
+        func draft(_ adapter: String, _ path: String) -> ConfigurationDraft {
+            var host = HostDraft(name: "fixture", executable: "/bin/echo")
+            host.sources = [SourceDraft(name: "s", adapter: adapter, paths: [path])]
+            return ConfigurationDraft(settings: settings, hosts: [host])
+        }
+        // An extra Hermes path is a database file; an extra Qwen path a directory.
+        try ConfigurationEditor.validate(draft("hermes-auto", db.path))
+        try rejects { try ConfigurationEditor.validate(draft("hermes-auto", logs.path)) }
+        try ConfigurationEditor.validate(draft("qwen-auto", logs.path))
+        try rejects { try ConfigurationEditor.validate(draft("qwen-auto", db.path)) }
+        try ConfigurationEditor.validate(draft("agy-auto", logs.path))
+        try ConfigurationEditor.validate(draft("agy-auto", db.path))
     }
     check("rule_discovery_sources_take_scan_roots") {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -228,6 +250,29 @@ func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
             try require(fixture.count == 1 && fixture[0].agent == "codex" && (try fixture[0].tokens.total) == 12)
             let id = fixture[0].source_id
             try require(id.hasPrefix("codex.") && id.utf8.count == 14 && snapshot.sources.contains { $0.source_id == id && $0.files == 1 })
+        }
+        check("every_editor_automatic_adapter_is_accepted_by_actual_collector") {
+            // A host where none of the harnesses has been used yet: every
+            // automatic source the editor offers is empty and not a gap.
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
+            let home = root.appendingPathComponent("home")
+            try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let sources = SourceDraft.automaticAdapters.map { ["id": $0, "adapter": $0, "paths": []] as [String:Any] }
+            let config = root.appendingPathComponent("config.json")
+            try JSONSerialization.data(withJSONObject: ["schema_version":1, "host_id":"fixture", "sources":sources]).write(to: config)
+            let process = Process(), pipe = Pipe()
+            process.executableURL = URL(fileURLWithPath: binary)
+            process.arguments = ["collect", "--config", config.path]
+            process.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin", "TMPDIR": NSTemporaryDirectory()]
+            process.standardOutput = pipe
+            try process.run()
+            let output = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            let snapshot = try JSONSerialization.jsonObject(with: output) as? [String:Any] ?? [:]
+            let statuses = (snapshot["sources"] as? [[String:Any]] ?? []).map { $0["status"] as? String }
+            try require(snapshot["complete"] as? Bool == true && snapshot["coverage_complete"] as? Bool == true
+                        && statuses.count == SourceDraft.automaticAdapters.count && statuses.allSatisfy { $0 == "empty" })
         }
         check("fleet_automatic_reuse_and_manual_refresh") {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
