@@ -1029,6 +1029,11 @@ app passes `DSH_HOME` to `collect`, `fleet-sync` and `discover` along with the
 other override variables. Upgrade every source collector to 0.2.6 before
 saving these adapters; older collectors reject them.
 
+Collector 0.2.7 adds `model_fallbacks`: per source ID, dated models for
+records whose logs name none. The editor has no controls for it; it keeps the
+setting exactly as written when saving and drops entries for sources that no
+longer exist, which the collector would otherwise reject.
+
 Starting with collector r24, the local editor also offers `pi-auto` and
 `opencode-auto`. Each refresh resolves the standard session roots and the
 collector process's environment overrides, plus any explicit extra paths.

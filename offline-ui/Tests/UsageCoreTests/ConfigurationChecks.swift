@@ -230,6 +230,31 @@ func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
             let object = try JSONSerialization.jsonObject(with:saved) as? [String:Any]
             try require(object != nil && object?["model_name_policy"] == nil)
         }
+        check("model_fallbacks_survive_save_and_follow_source_names") {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
+            let logs = root.appendingPathComponent("logs"), session = logs.appendingPathComponent("sessions/group/session")
+            try FileManager.default.createDirectory(at: session, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            // A legacy Kimi status record names no model; 2026-01-02 in the collector's day.
+            let row = #"{"timestamp":1767283200,"message":{"type":"StatusUpdate","payload":{"message_id":"one","token_usage":{"input_other":5,"output":2}}}}"#
+            try Data((row + "\n").utf8).write(to: session.appendingPathComponent("wire.jsonl"))
+            let fallbacks = ["kimi": [["until": "2026-01-05", "model": "model-a"], ["from": "2026-01-05", "model": "model-b"]]]
+            let file = root.appendingPathComponent("original.json")
+            let config: [String:Any] = ["schema_version":1, "host_id":"fixture",
+                "sources":[["id":"kimi","adapter":"kimi-jsonl","paths":[logs.path]]], "model_fallbacks":fallbacks]
+            try JSONSerialization.data(withJSONObject:config).write(to:file)
+            let settings = CollectorSettings(executable:binary,configuration:file.path,stateDirectory:root.appendingPathComponent("state").path)
+            var draft = try ConfigurationEditor.load(settings: settings)
+            try require(draft.hosts[0].modelFallbacks == fallbacks)
+            for (name, model, kept) in [("kimi", "model-a", true), ("renamed", "unknown", false)] {
+                draft.hosts[0].sources[0].name = name
+                let prepared = try ConfigurationEditor.prepare(draft, root: root.appendingPathComponent("candidate-\(name)"))
+                guard case .local(let snapshot) = prepared.result else { throw CheckFailure.failed }
+                let saved = try JSONSerialization.jsonObject(with: ConfigurationEditor.read(URL(fileURLWithPath: prepared.settings.configuration))) as? [String:Any]
+                try require(snapshot.rows.map(\.model) == [model]
+                            && (saved?["model_fallbacks"] as? [String:[[String:String]]] == (kept ? fallbacks : nil)))
+            }
+        }
         check("rule_discovery_expands_extra_roots_through_actual_collector") {
             // The app's collector always sees the real HOME; assert only on the
             // fixture root so this holds on machines with or without sessions.

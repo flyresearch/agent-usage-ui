@@ -51,6 +51,10 @@ public struct HostDraft: Identifiable, Sendable {
     public var modelPolicyMode = "passthrough"
     public var allowAllModelIDs = false
     public var modelPolicySources: [String] = []
+    /// Collector 0.2.7 `model_fallbacks`, kept as written: per source ID,
+    /// dated models for records whose logs name none. The editor does not
+    /// change them; entries for removed sources are dropped on save.
+    public var modelFallbacks: [String: [[String: String]]] = [:]
     public init(name: String = "local", remote: Bool = false, executable: String = "") {
         self.name = name; self.remote = remote; self.executable = executable
         destination = ""; configuration = ""; shell = "posix"; cache = ""; sources = []; aliases = []
@@ -125,7 +129,7 @@ public enum ConfigurationEditor {
         return draft
     }
     private static func local(_ data: Data, into host: inout HostDraft) throws {
-        let o = try object(data, keys: ["schema_version", "host_id", "sources", "model_aliases", "model_name_policy"])
+        let o = try object(data, keys: ["schema_version", "host_id", "sources", "model_aliases", "model_name_policy", "model_fallbacks"])
         guard try integer(o, "schema_version") == 1, let name = o["host_id"] as? String,
               let sources = o["sources"] as? [[String: Any]] else { throw ConfigurationEditError.invalid }
         guard host.name == name else { throw ConfigurationEditError.invalid }
@@ -138,6 +142,10 @@ public enum ConfigurationEditor {
         if let value = o["model_aliases"] { guard let map = value as? [String: String] else { throw ConfigurationEditError.invalid }; aliases = map }
         else { aliases = [:] }
         host.aliases = aliases.sorted { $0.key < $1.key }.map { AliasDraft(raw: $0.key, name: $0.value) }
+        if let value = o["model_fallbacks"] {
+            guard let map = value as? [String: [[String: String]]] else { throw ConfigurationEditError.invalid }
+            host.modelFallbacks = map
+        }
         if let value = o["model_name_policy"] {
             guard let policy = value as? [String: Any], Set(policy.keys).isSubset(of: ["mode", "sources"]),
                   let mode = policy["mode"] as? String, ["pattern","explicit","passthrough"].contains(mode),
@@ -177,7 +185,7 @@ public enum ConfigurationEditor {
                 draft.hosts.append(host)
             }
         } else {
-            let o = try object(input, keys: ["schema_version", "host_id", "sources", "model_aliases", "model_name_policy"])
+            let o = try object(input, keys: ["schema_version", "host_id", "sources", "model_aliases", "model_name_policy", "model_fallbacks"])
             guard let name = o["host_id"] as? String else { throw ConfigurationEditError.invalid }
             var host = HostDraft(name: name, executable: settings.executable)
             try local(input, into: &host); draft.hosts = [host]
@@ -311,6 +319,9 @@ public enum ConfigurationEditor {
                     let sources = Dictionary(uniqueKeysWithValues: host.modelPolicySources.map { ($0, [String]()) })
                     local["model_name_policy"] = ["mode": host.modelPolicyMode, "sources": sources] as [String: Any]
                 }
+                let names = Set(host.sources.map(\.name))
+                let fallbacks = host.modelFallbacks.filter { names.contains($0.key) }
+                if !fallbacks.isEmpty { local["model_fallbacks"] = fallbacks }
                 try write(json(local), to: URL(fileURLWithPath: config))
                 sealed[config] = try read(URL(fileURLWithPath: config))
                 try identity(LocalCollector.execute(settings, arguments: ["config-id", "--config", config], timeout: 15), host: host.name)
