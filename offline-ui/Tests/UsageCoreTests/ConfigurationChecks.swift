@@ -18,6 +18,13 @@ func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
             var draft = try ConfigurationEditor.load(settings:settings)
             try ConfigurationEditor.validate(draft)
             try require(draft.hosts[0].modelPolicyMode == mode && !draft.hosts[0].allowAllModelIDs)
+            for prefixes in [["bad"], ["a/b/"], ["a:/"], ["../"], ["a/", "a/"], ["/"]] {
+                draft.hosts[0].modelStripPrefixes = prefixes
+                try rejects { try ConfigurationEditor.validate(draft) }
+            }
+            draft.hosts[0].modelStripPrefixes = ["gateway/"]
+            if mode == "explicit" { try rejects { try ConfigurationEditor.validate(draft) } }
+            draft.hosts[0].modelStripPrefixes = []
             draft.hosts[0].sources[0].adapter = "pi-jsonl"
             try rejects { try ConfigurationEditor.validate(draft) }
         }
@@ -230,6 +237,31 @@ func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
             let object = try JSONSerialization.jsonObject(with:saved) as? [String:Any]
             try require(object != nil && object?["model_name_policy"] == nil)
         }
+        check("gateway_prefixes_survive_save_and_all_sources_opt_in") {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let logs = root.appendingPathComponent("logs")
+            try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let row = #"{"type":"message","timestamp":"2026-01-01T00:00:00Z","id":"one","message":{"role":"assistant","model":"gateway/vendor/model:free","usage":{"input":4,"output":2}}}"#
+            try Data((row + "\n").utf8).write(to: logs.appendingPathComponent("test.jsonl"))
+            let file = root.appendingPathComponent("original.json")
+            let prefixes = ["gateway/", "other/"]
+            let settings = CollectorSettings(executable: binary, configuration: file.path, stateDirectory: root.appendingPathComponent("state").path)
+            for scoped in [false, true] {
+                var policy: [String: Any] = ["mode": "passthrough", "strip_prefixes": prefixes]
+                if scoped { policy["sources"] = ["pi": [String]()] }
+                let config: [String: Any] = ["schema_version": 1, "host_id": "fixture", "model_name_policy": policy,
+                    "sources": [["id": "pi", "adapter": "pi-jsonl", "paths": [logs.path]]]]
+                try JSONSerialization.data(withJSONObject: config).write(to: file)
+                var draft = try ConfigurationEditor.load(settings: settings)
+                draft.hosts[0].allowAllModelIDs = scoped
+                let prepared = try ConfigurationEditor.prepare(draft, root: root.appendingPathComponent("candidate"))
+                guard case .local(let snapshot) = prepared.result else { throw CheckFailure.failed }
+                let saved = try ConfigurationEditor.load(settings: prepared.settings)
+                try require(saved.hosts[0].modelPolicySources.isEmpty && saved.hosts[0].modelStripPrefixes == prefixes)
+                try require(snapshot.rows.map(\.model) == ["vendor/model:free"])
+            }
+        }
         check("model_fallbacks_survive_save_and_follow_source_names") {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
             let logs = root.appendingPathComponent("logs"), session = logs.appendingPathComponent("sessions/group/session")
@@ -327,6 +359,7 @@ func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
             let settings = CollectorSettings(executable: binary, configuration: "", stateDirectory: root.appendingPathComponent("live-state").path, fleetMode: true)
             var host = HostDraft(name: "fixture", executable: binary); host.sources = [SourceDraft(name: "source", paths: [logs.path])]
             host.modelPolicySources = ["source"]
+            host.modelStripPrefixes = ["gateway/"]
             let draft = ConfigurationDraft(settings: settings, hosts: [host])
             let prepared = try ConfigurationEditor.prepare(draft, root: root.appendingPathComponent("candidates"))
             guard case .fleet(let fleet) = prepared.result else { throw CheckFailure.failed }
@@ -346,6 +379,7 @@ func configurationChecks(_ check: (String, () throws -> Void) -> Void) {
             let restored = try ConfigurationEditor.load(settings: JSONDecoder().decode(CollectorSettings.self, from: saved))
             try require(restored.hosts[0].sources[0].paths == [logs.path])
             try require(restored.hosts[0].modelPolicySources == ["source"])
+            try require(restored.hosts[0].modelStripPrefixes == ["gateway/"])
             try rejects { try ConfigurationEditor.publish(prepared, connection: connection, expected: nil) }
             try require(ConfigurationEditor.read(connection) == saved)
             // A change to an imported source config fences both prepare and publication.

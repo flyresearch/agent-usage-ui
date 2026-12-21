@@ -51,6 +51,8 @@ public struct HostDraft: Identifiable, Sendable {
     public var modelPolicyMode = "passthrough"
     public var allowAllModelIDs = false
     public var modelPolicySources: [String] = []
+    // Gateway prefixes apply to all eligible sources, including after opting into all sources.
+    public var modelStripPrefixes: [String] = []
     /// Collector 0.2.7 `model_fallbacks`, kept as written: per source ID,
     /// dated models for records whose logs name none. The editor does not
     /// change them; entries for removed sources are dropped on save.
@@ -147,12 +149,15 @@ public enum ConfigurationEditor {
             host.modelFallbacks = map
         }
         if let value = o["model_name_policy"] {
-            guard let policy = value as? [String: Any], Set(policy.keys).isSubset(of: ["mode", "sources"]),
+            guard let policy = value as? [String: Any], Set(policy.keys).isSubset(of: ["mode", "sources", "strip_prefixes"]),
                   let mode = policy["mode"] as? String, ["pattern","explicit","passthrough"].contains(mode),
+                  let prefixes = (policy["strip_prefixes"] ?? [String]()) as? [String],
                   let sources = (policy["sources"] ?? [String:[String]]()) as? [String:[String]] else { throw ConfigurationEditError.invalid }
             // Legacy prefix rules disappear on import, including stale source names.
             if mode != "pattern" {
                 guard sources.values.allSatisfy({ $0.isEmpty }) else { throw ConfigurationEditError.invalid }
+                guard prefixes.isEmpty || mode == "passthrough" else { throw ConfigurationEditError.invalid }
+                host.modelStripPrefixes = prefixes
                 host.modelPolicyMode = mode
                 host.modelPolicySources = sources.keys.sorted()
             }
@@ -225,6 +230,13 @@ public enum ConfigurationEditor {
                       !host.sources.isEmpty, Set(host.sources.map(\.name)).count == host.sources.count,
                       Set(host.aliases.map(\.raw)).count == host.aliases.count,
                       host.aliases.allSatisfy({ !$0.raw.isEmpty && label($0.name) }) else { throw ConfigurationEditError.invalid }
+                let prefixes = host.modelStripPrefixes
+                guard prefixes.isEmpty || host.modelPolicyMode == "passthrough",
+                      prefixes.count <= 64, Set(prefixes).count == prefixes.count,
+                      prefixes.allSatisfy({ prefix in
+                          prefix.hasSuffix("/") && !prefix.dropLast().contains("/") &&
+                              !prefix.contains(":") && validModelID(prefix + "x")
+                      }) else { throw ConfigurationEditError.invalid }
                 if !host.allowAllModelIDs {
                     let ids = host.modelPolicySources
                     guard ["explicit", "passthrough"].contains(host.modelPolicyMode),
@@ -315,9 +327,15 @@ public enum ConfigurationEditor {
                 let aliases = Dictionary(uniqueKeysWithValues: host.aliases.map { ($0.raw, $0.name) })
                 var local: [String: Any] = ["schema_version": 1, "host_id": host.name, "model_aliases": aliases,
                     "sources": host.sources.map { ["id": $0.name, "adapter": $0.adapter, "paths": $0.paths] as [String: Any] }]
-                if !host.allowAllModelIDs && (host.modelPolicyMode == "explicit" || !host.modelPolicySources.isEmpty) {
-                    let sources = Dictionary(uniqueKeysWithValues: host.modelPolicySources.map { ($0, [String]()) })
-                    local["model_name_policy"] = ["mode": host.modelPolicyMode, "sources": sources] as [String: Any]
+                let mode = host.allowAllModelIDs ? "passthrough" : host.modelPolicyMode
+                let ids = host.allowAllModelIDs ? [] : host.modelPolicySources
+                if mode == "explicit" || !ids.isEmpty || !host.modelStripPrefixes.isEmpty {
+                    var policy: [String: Any] = ["mode": mode]
+                    if !ids.isEmpty {
+                        policy["sources"] = Dictionary(uniqueKeysWithValues: ids.map { ($0, [String]()) })
+                    }
+                    if !host.modelStripPrefixes.isEmpty { policy["strip_prefixes"] = host.modelStripPrefixes }
+                    local["model_name_policy"] = policy
                 }
                 let names = Set(host.sources.map(\.name))
                 let fallbacks = host.modelFallbacks.filter { names.contains($0.key) }
