@@ -109,6 +109,31 @@ class AuditTests(unittest.TestCase):
             ("2.5", "0.1", "10"),
         )
 
+    def test_deepseek_peak_and_fail_closed(self):
+        html_doc = table(
+            [
+                "<th>MODEL</th><th>deepseek-flash (1)</th><th>deepseek-v4-pro</th><th>deepseek-v4.1-pro</th>",
+                "<td>PRICING (2)</td><td>1M INPUT TOKENS (CACHE HIT)</td><td>OFF-PEAK</td><td>$0.003</td><td>$0.022</td><td>$0.03</td>",
+                "<td>PEAK</td><td>$0.006</td><td>$0.044</td><td>$0.06</td>",
+                "<td>1M INPUT TOKENS (CACHE MISS)</td><td>OFF-PEAK</td><td>$0.15</td><td>$0.66</td><td>$1.0</td>",
+                "<td>PEAK</td><td>$0.3</td><td>$1.32</td><td>$2.0</td>",
+                "<td>1M OUTPUT TOKENS</td><td>OFF-PEAK</td><td>$0.6</td><td>$1.98</td><td>$3.0</td>",
+                "<td>PEAK</td><td>$1.2</td><td>$3.96</td><td>$6.0</td>",
+            ]
+        )
+        parsed = a.official("deepseek", html_doc)
+        self.assertEqual(parsed["deepseek-flash"]["input"], "0.3")
+        self.assertEqual(parsed["deepseek-flash"]["cache_read"], "0.006")
+        self.assertIsNone(parsed["deepseek-flash"]["cache_write"])
+        self.assertEqual(parsed["deepseek-flash"]["output"], "1.2")
+        self.assertEqual(parsed["deepseek-flash"]["reasoning"], "1.2")
+        self.assertEqual(parsed["deepseek-v4-pro"]["input"], "1.32")
+        self.assertEqual(parsed["deepseek-v4.1-pro"]["output"], "6")
+        with self.assertRaises(ValueError):
+            a.official("deepseek", html_doc.replace("PEAK", "STANDARD"))
+        with self.assertRaises(ValueError):
+            a.official("deepseek", html_doc.replace("deepseek-v4-pro", "deepseek-other"))
+
     def test_google_discovery_and_fail_closed(self):
         discovered = google("gemini-new-preview", title="Gemini New Preview", inp="$1.25", out="$6", cache="$0.05")
         audio = "## Gemini Audio Fixture {#gemini-audio-fixture}\n\nStandard\n\n<table><tr><th>Feature</th><th>Free Tier</th><th>Per minute</th></tr></table>\n"

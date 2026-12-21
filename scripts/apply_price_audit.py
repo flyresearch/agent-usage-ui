@@ -9,7 +9,7 @@ import sys
 
 import pricing_audit as audit
 
-OFFICIAL = ("openai", "claude", "google")
+OFFICIAL = ("openai", "claude", "google", "deepseek")
 
 
 def bump_version(version, as_of):
