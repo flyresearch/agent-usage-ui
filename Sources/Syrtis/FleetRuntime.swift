@@ -20,11 +20,23 @@ import TokenBarCore
     var priceIdentity=PriceStore.shared?.snapshot().identity
     var priceBusy=false
     var priceStatus=""
+    private func missingPrice(in catalog: PriceCatalog) -> Bool {
+        func missing(_ snapshot: UsageSnapshot?) -> Bool {
+            snapshot?.rows.contains { $0.model != "unknown" && catalog.rate(for: $0.model) == nil } == true
+        }
+        return missing(local) || fleet?.hosts.contains { $0.included && missing($0.snapshot) } == true
+    }
+
     func checkPrices(manual:Bool) async {
         guard let store=PriceStore.shared else {priceStatus="价格目录不可用";return}
         let defaults=UserDefaults.standard
-        let due=Date().timeIntervalSince1970-defaults.double(forKey:"agentusage.priceAttempt") >= 86400
-        if !priceBusy && (manual || (due && defaults.bool(forKey:"agentusage.autoPrices"))) {
+        let enabled = defaults.object(forKey: "agentusage.autoPrices") as? Bool ?? true
+        let due = enabled && PriceStore.checkDue(
+            elapsed: Date().timeIntervalSince1970 - defaults.double(forKey: "agentusage.priceAttempt"),
+            failed: defaults.bool(forKey: "agentusage.priceFailure"),
+            missing: missingPrice(in: store.snapshot().catalog)
+        )
+        if !priceBusy && (manual || due) {
             priceBusy=true
             defaults.set(Date().timeIntervalSince1970,forKey:"agentusage.priceAttempt")
             do {try await store.refresh(); defaults.set(false,forKey:"agentusage.priceFailure")}

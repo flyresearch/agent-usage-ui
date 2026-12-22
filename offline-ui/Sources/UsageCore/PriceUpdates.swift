@@ -98,6 +98,14 @@ public final class PriceStore: @unchecked Sendable {
     }
   }
 
+  public static func checkDue(
+    elapsed: TimeInterval, failed: Bool, missing: @autoclosure () -> Bool
+  ) -> Bool {
+    if elapsed < 0 || elapsed >= 86400 { return true }
+    if failed { return elapsed >= 900 }
+    return elapsed >= 3600 && missing()
+  }
+
   public func snapshot(now: Int64 = Int64(Date().timeIntervalSince1970)) -> ActivePrices {
     lock.withLock { current.active(now: now, damaged: damaged) }
   }

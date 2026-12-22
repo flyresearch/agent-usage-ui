@@ -3,8 +3,10 @@
 The UI adapts the original Syrtis cost fields from normalized collector rows.
 The collector never contacts a pricing endpoint. The bundled catalog is
 `offline-ui/Sources/UsageCore/Resources/prices-v1.json`; each exact model entry
-carries its official source URL. Version `2026-12-19.standard-v12` contains 51
-reviewed model rates and six exact reference labels, in USD per million tokens.
+carries its official source URL. The [automated audit](knowledge/offline-agent-usage.md#automatic-reference-prices)
+updates verified standard rates in USD per million tokens. Both desktop clients
+check daily by default and hourly when a named model lacks a rate. The settings
+toggle preserves an explicit opt-out.
 
 This is current-directory repricing of known tokens, not historical actual
 spend, a subscription bill or provider-specific reseller pricing. The baseline

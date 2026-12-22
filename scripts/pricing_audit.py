@@ -33,7 +33,7 @@ PREFIX = {
     "alibaba": "qwen",
 }
 LABEL = r"[a-zA-Z0-9._-]{1,64}"
-# Explicit review scope. Other discoveries remain report-only.
+# Known model IDs for table validation and reviewed pricing conventions.
 REVIEW = {
     "openai": ("gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"),
     "claude": ("claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5"),
@@ -179,9 +179,18 @@ def _parse_google_standard_table(section):
         "Paid Tier, per 1M tokens in USD",
     ]:
         return None
-    by_feature = {
-        r[0]: r[2] for r in table_rows[1:] if len(r) >= 3
+    by_feature = unique((r[0], r[2]) for r in table_rows[1:] if len(r) >= 3)
+    usd = r"\$\d+(?:\.\d+)?"
+    allowed = {
+        "Input price": usd + r"(?: \(text / image / video / audio\))?",
+        "Output price (including thinking tokens)": usd,
+        "Context caching price": usd + (
+            r"(?: Implicit caching only(?: \(explicit caching is not supported\))?\.?"
+            r"| " + usd + r" / 1,000,000 tokens per hour \(storage price\))?"
+        ),
     }
+    if any(not re.fullmatch(pattern, by_feature.get(k, "")) for k, pattern in allowed.items()):
+        return None
     inp = _first_usd(by_feature.get("Input price", ""))
     out = _first_usd(by_feature.get("Output price (including thinking tokens)", ""))
     cache_read = _first_usd(by_feature.get("Context caching price", ""))
@@ -300,20 +309,48 @@ def official(key, text):
                     "Name Input Output 5m writes 1h writes Hits and refreshes",
                 ]
             )
-            for m in REVIEW[key]:
-                name = m.replace("-", " ", 2).replace("-", ".").title()
-                matches = [s for s in lines if s.startswith(name + " ")]
-                require(len(matches) == 1)
-                i, o, w, _long, r = re.findall(r"(\$[0-9.]+) / MTok", matches[0])
-                rows.append((m, i, r, w, o))
+            for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>", table, re.S)[2:]:
+                cells = _row_cells(row)
+                if len(cells) != 6:
+                    continue
+                # Match the label separately from any marketing copy in the cell.
+                link = re.search(r"<a\b[^>]*>([^<]+)</a>", row)
+                label = link[1].strip() if link else cells[0]
+                match = re.fullmatch(r"Claude (Opus|Sonnet|Haiku|Fable) (\d+)\.(\d+)", label)
+                if not match:
+                    continue
+                model = "claude-" + "-".join(match.groups()).lower()
+                prices = [re.fullmatch(r"(\$\d+(?:\.\d+)?) / MTok", c) for c in cells[1:]]
+                if all(prices):
+                    i, o, w, _long, r = [value[1] for value in prices]
+                    rows.append((model, i, r, w, o))
+            # The additional-models section can drop older versions.
+            require(any(m.startswith("claude-opus-") for m, *_ in rows))
+            require(any(m.startswith("claude-sonnet-") for m, *_ in rows))
     out = {}
     for m, i, r, w, o in rows:
         require(m not in out)
         values = [i, r, w, o, o]
         require(all(v is None or v.startswith("$") for v in values))
         out[m] = {k: price(v[1:]) if v else None for k, v in zip(FIELDS, values)}
-    require(set(REVIEW[key]) <= out.keys())
+    if key != "claude":
+        require(set(REVIEW[key]) <= out.keys())
     return out
+
+
+def automatic_model(key, model):
+    if not re.fullmatch(LABEL, model):
+        return False
+    if model in REVIEW.get(key, ()):
+        return True
+    # Only standard text families with an unambiguous billing basis.
+    patterns = {
+        "claude": r"claude-(?:opus|sonnet|haiku|fable)-(?:[5-9]|[1-9]\d+)-\d+",
+        "openai": r"gpt-\d+(?:\.\d+)?(?:-[a-z]+)?",
+        "google": r"gemini-\d+(?:\.\d+)?-(?:flash|flash-lite|pro|[a-z]+)",
+        "deepseek": r"deepseek-(?:v\d+(?:\.\d+)?-)?(?:pro|flash)",
+    }
+    return key in patterns and bool(re.fullmatch(patterns[key], model))
 
 
 def reconcile(folder, as_of):
@@ -377,6 +414,7 @@ def reconcile(folder, as_of):
                     for f in FIELDS
                     if f not in invalid
                     and new[f] is None
+                    and not (f == "cache_write" and not old and key in ("google", "deepseek"))
                     and (not old or old[f] is not None)
                 ]
                 diff = {
@@ -402,14 +440,16 @@ def reconcile(folder, as_of):
                     "invalid_fields": invalid,
                 }
                 if (
-                    m in REVIEW.get(key, ())
+                    automatic_model(key, m)
+                    and m not in base["references"]
+                    and new["input"] != "0"
+                    and new["output"] != "0"
                     and not missing
                     and not invalid
                     and m not in report["review_due"]
                 ):
                     verified.add(m)
                     if status in ("new", "changed"):
-                        require(m not in base["references"])
                         candidate["rates"][m] = {**new, "source": url}
                         report["changes"][m] = key
             details[m] = {"status": status, **item}
@@ -432,12 +472,16 @@ def reconcile(folder, as_of):
                 fields[f] = values
         if fields:
             report["field_conflicts"][m] = fields
-            if m in verified:
-                verified.remove(m)
-                report["changes"].pop(m, None)
-                candidate["rates"].pop(m, None)
-                if m in base["rates"]:
-                    candidate["rates"][m] = base["rates"][m]
+        invalid = any(
+            source.get("models", {}).get(m, {}).get("invalid_fields")
+            for source in report["sources"].values()
+        )
+        if (fields or invalid) and m in verified:
+            verified.remove(m)
+            report["changes"].pop(m, None)
+            candidate["rates"].pop(m, None)
+            if m in base["rates"]:
+                candidate["rates"][m] = base["rates"][m]
     report["verified"] = sorted(verified)
     for m in report["review_due"]:
         candidate["rates"].pop(m, None)

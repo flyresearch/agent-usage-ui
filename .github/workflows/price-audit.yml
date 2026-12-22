@@ -1,19 +1,25 @@
 name: Public price audit
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/price-audit.yml
+      - scripts/pricing_audit.py
+      - scripts/apply_price_audit.py
   schedule:
-    - cron: '27 3 * * *'
+    - cron: '27 */3 * * *'
 permissions:
   contents: write
-  pull-requests: write
   issues: write
 jobs:
   compare:
+    if: github.ref == 'refs/heads/main'
+    concurrency: reference-price-audit
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
-      PR_BRANCH: chore/auto-price-update
       ISSUE_TITLE: Automated price audit report
     steps:
       - uses: actions/checkout@v6
@@ -27,9 +33,12 @@ jobs:
           failed=0
           python3 scripts/pricing_audit.py fetch "$work/public" > "$work/manifest.json" || failed=1
           python3 scripts/pricing_audit.py compare "$work/public" --as-of "$(date -u +%F)" > "$work/report.json" || failed=1
+          options=()
+          if [ "$failed" = 0 ]; then
+            options+=(--apply)
+          fi
           python3 scripts/apply_price_audit.py "$work/report.json" \
-            --apply \
-            --pr-body "$work/pr-body.md" \
+            "${options[@]}" \
             --issue-body "$work/issue-body.md" > "$work/applied.json"
           echo "audit_work=$work" >> "$GITHUB_ENV"
           echo "audit_failed=$failed" >> "$GITHUB_ENV"
@@ -53,34 +62,27 @@ jobs:
                       print("- New:", ", ".join(new))
                   if changed:
                       print("- Changed:", ", ".join(changed))
-          print("\nApplied for PR:", applied["applied"])
+          print("\nVerified changes:", applied["applied"])
           print("\nCandidate changes:", sorted(report["changes"]))
           print("\nReview due:", report["review_due"])
           print("\nCross-source differences:", len(report["field_conflicts"]))
           PY
-      - name: Open or update price update PR
-        if: always()
+      - name: Commit verified prices to the desktop channel
+        if: success() && env.audit_failed == '0'
         shell: bash
         run: |
           set -euo pipefail
-          if [ -z "${audit_work:-}" ] || [ ! -f "$audit_work/pr-body.md" ]; then
-            echo "No verified conflict-free price changes to open a PR for."
+          catalog=offline-ui/Sources/UsageCore/Resources/prices-v1.json
+          if git diff --quiet -- "$catalog"; then
             exit 0
           fi
-          version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$audit_work/applied.json")
+          version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$catalog")
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -B "$PR_BRANCH"
-          git add offline-ui/Sources/UsageCore/Resources/prices-v1.json
-          git commit -m "chore(pricing): update catalog to $version"
-          git fetch origin "$PR_BRANCH" || true
-          git push --force-with-lease origin "$PR_BRANCH"
-          existing=$(gh pr list --state open --head "$PR_BRANCH" --base main --json number --jq '.[0].number // ""')
-          if [ -n "$existing" ]; then
-            gh pr edit "$existing" --title "chore(pricing): update catalog to $version" --body-file "$audit_work/pr-body.md"
-          else
-            gh pr create --base main --head "$PR_BRANCH" --title "chore(pricing): update catalog to $version" --body-file "$audit_work/pr-body.md"
-          fi
+          git add -- "$catalog"
+          git diff --cached --check
+          git commit -m "chore(pricing): update catalog to $version" -- "$catalog"
+          git push origin HEAD:refs/heads/main
       - name: Open or update audit alert issue
         if: always()
         shell: bash

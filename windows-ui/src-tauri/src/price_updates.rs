@@ -49,6 +49,16 @@ fn is_older(lhs: &str, rhs: &str) -> bool {
     }
 }
 
+pub fn check_due(elapsed: i64, failed: bool, missing: impl FnOnce() -> bool) -> bool {
+    if !(0..86400).contains(&elapsed) {
+        return true;
+    }
+    if failed {
+        return elapsed >= 900;
+    }
+    elapsed >= 3600 && missing()
+}
+
 impl Store {
     pub fn sequence(&self) -> i64 {
         self.current.sequence
@@ -203,6 +213,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn automatic_price_schedule() {
+        assert!(!check_due(3599, false, || panic!("too early to scan")));
+        assert!(check_due(3600, false, || true));
+        assert!(!check_due(3600, false, || false));
+        assert!(check_due(86400, false, || false));
+        assert!(!check_due(899, true, || true));
+        assert!(check_due(900, true, || false));
+        assert!(check_due(-1, false, || false));
+    }
+
+    #[test]
     fn https_catalog_cache_and_downgrade_guard() {
         let root = std::env::temp_dir().join(format!(
             "agent-usage-price-test-{}",
@@ -227,7 +248,7 @@ mod tests {
         let older = serde_json::to_vec(&value).unwrap();
         assert!(store.install(&older, 1797638400).is_err());
 
-        value["version"] = "2026-12-20.standard-v1".into();
+        value["version"] = "9999-12-31.standard-v1".into();
         let newer = serde_json::to_vec(&value).unwrap();
         assert!(store.install(&newer, 1797724800).is_ok());
         assert_eq!(store.sequence(), 1);
@@ -243,7 +264,7 @@ mod tests {
             1797724800,
         );
         assert_eq!(reloaded.sequence(), 1);
-        assert_eq!(reloaded.snapshot(1797724800).0.version, "2026-12-20.standard-v1");
+        assert_eq!(reloaded.snapshot(1797724800).0.version, "9999-12-31.standard-v1");
 
         fs::write(root.join(CACHE_NAME), b"corrupt").unwrap();
         let damaged = Store::load(

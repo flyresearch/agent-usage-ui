@@ -67,7 +67,7 @@ impl Default for AppSettings {
             mirror_remote_executable: String::new(),
             mirror_remote_config: String::new(),
             mirror_remote_store: String::new(),
-            auto_prices: false,
+            auto_prices: true,
             auto_refresh: true,
             refresh_interval_seconds: 300,
             launch_at_login: false,
