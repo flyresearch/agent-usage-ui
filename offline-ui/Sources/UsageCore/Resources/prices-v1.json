@@ -58,6 +58,14 @@
       "reasoning": "20",
       "source": "https://platform.claude.com/docs/en/about-claude/pricing"
     },
+    "claude-opus-5-6": {
+      "cache_read": "0.2",
+      "cache_write": "5",
+      "input": "4",
+      "output": "20",
+      "reasoning": "20",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
     "claude-sonnet-4-6": {
       "cache_read": "0.3",
       "cache_write": "3.75",
@@ -75,6 +83,14 @@
       "source": "https://platform.claude.com/docs/en/about-claude/pricing"
     },
     "claude-sonnet-5-5": {
+      "cache_read": "0.1",
+      "cache_write": "2.5",
+      "input": "2",
+      "output": "10",
+      "reasoning": "10",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    "claude-sonnet-5-6": {
       "cache_read": "0.1",
       "cache_write": "2.5",
       "input": "2",
@@ -420,5 +436,5 @@
     "qwen4-35b-a3b-direct": "qwen4-35b-a3b"
   },
   "schema_version": 1,
-  "version": "2026-12-19.standard-v12"
+  "version": "2026-12-22.standard-v13"
 }

@@ -92,7 +92,9 @@ func decodeFleet(_ value:[String:Any]) throws ->FleetSnapshot {try FleetSnapshot
         }
         check("bundled_catalog_current_model_rates") {
             let catalog=try PriceCatalog.bundled()
-            try require(catalog.version=="2026-12-19.standard-v12")
+            try require(!PriceStore.isOlder(catalog.version, than: "2026-12-22.standard-v13"))
+            try require(catalog.rates["claude-opus-5-6"] != nil)
+            try require(catalog.rates["claude-sonnet-5-6"] != nil)
             try require(catalog.rates["claude-fable-5-2"]?.input=="8" && catalog.rates["claude-fable-5-2"]?.cache_write=="10")
             try require(catalog.rates["gpt-6.1-terra"]?.input=="1" && catalog.rates["gpt-6.1-terra"]?.cache_read=="0.05")
             for (model, input, read, write, output) in [
@@ -138,6 +140,15 @@ func decodeFleet(_ value:[String:Any]) throws ->FleetSnapshot {try FleetSnapshot
                 try require(catalog.rate(for: alias + "-unknown") == nil)
             }
         }
+        check("automatic_price_schedule") {
+            try require(!PriceStore.checkDue(elapsed: 3599, failed: false, missing: true))
+            try require(PriceStore.checkDue(elapsed: 3600, failed: false, missing: true))
+            try require(!PriceStore.checkDue(elapsed: 3600, failed: false, missing: false))
+            try require(PriceStore.checkDue(elapsed: 86400, failed: false, missing: false))
+            try require(!PriceStore.checkDue(elapsed: 899, failed: true, missing: true))
+            try require(PriceStore.checkDue(elapsed: 900, failed: true, missing: false))
+            try require(PriceStore.checkDue(elapsed: -1, failed: false, missing: false))
+        }
         check("https_price_catalog_cache_and_downgrade_guard") {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: root) }
@@ -150,13 +161,13 @@ func decodeFleet(_ value:[String:Any]) throws ->FleetSnapshot {try FleetSnapshot
             olderObj["version"] = "2026-12-01.standard-v1"
             let older = try JSONSerialization.data(withJSONObject: olderObj)
             try rejects { try store.install(older, now: 1797638400) }
-            olderObj["version"] = "2026-12-20.standard-v1"
+            olderObj["version"] = "9999-12-31.standard-v1"
             let newer = try JSONSerialization.data(withJSONObject: olderObj)
             try store.install(newer, now: 1797724800)
             try require(store.snapshot(now: 1797724800).sequence == 1)
             try rejects { try store.install(older, now: 1797724800) }
             let reloaded = PriceStore(root: root, channel: channel, bundled: bundled, now: 1797724800)
-            try require(reloaded.snapshot(now: 1797724800).catalog.version == "2026-12-20.standard-v1")
+            try require(reloaded.snapshot(now: 1797724800).catalog.version == "9999-12-31.standard-v1")
             try Data("corrupt".utf8).write(to: root.appendingPathComponent("prices-v1.json"))
             let damaged = PriceStore(root: root, channel: channel, bundled: bundled, now: 1797724800)
             try require(damaged.snapshot(now: 1797724800).sequence == 0 && damaged.snapshot(now: 1797724800).damaged)

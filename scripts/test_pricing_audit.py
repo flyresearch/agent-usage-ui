@@ -99,7 +99,9 @@ class AuditTests(unittest.TestCase):
                 "Name Input Output 5m writes 1h writes Hits and refreshes",
             ]
             + [
-                name + " $2 / MTok $10 / MTok $2.5 / MTok $4 / MTok $0.10 / MTok"
+                "".join(f"<td>{c}</td>" for c in (
+                    name, "$2 / MTok", "$10 / MTok", "$2.5 / MTok", "$4 / MTok", "$0.10 / MTok"
+                ))
                 for name in ("Claude Fable 5.2", "Claude Opus 5.5", "Claude Sonnet 5.5")
             ]
         )
@@ -108,6 +110,35 @@ class AuditTests(unittest.TestCase):
             (rate["cache_write"], rate["cache_read"], rate["reasoning"]),
             ("2.5", "0.1", "10"),
         )
+
+    def test_new_claude_versions_reach_catalog_once(self):
+        def quote(name):
+            cells = [name, "$4 / MTok", "$20 / MTok", "$5 / MTok", "$8 / MTok", "$0.20 / MTok"]
+            return "".join(f"<td>{cell}</td>" for cell in cells)
+
+        text = 'id="model-pricing">' + table([
+            "Model Base tokens Prompt caching",
+            "Name Input Output 5m writes 1h writes Hits and refreshes",
+            quote("<a>Claude Opus 8.7</a><span>Example description</span>"),
+            quote("Claude Sonnet 8.7"),
+            quote("Claude Sonnet 8.7 Preview"),
+            quote("Claude Haiku 8.7").replace("$4 / MTok", "$4 / MTok above 100K"),
+        ])
+        with tempfile.TemporaryDirectory() as d, patch.object(
+            a, "URLS", {"claude": "https://example.invalid/claude"}
+        ):
+            folder = Path(d)
+            (folder / "claude").write_text(text)
+            (folder / "manifest.json").write_text(json.dumps({
+                "claude": dict(url=a.URLS["claude"], at="2026-12-22T00:00:00Z", sha256=a.digest(text.encode()))
+            }))
+            report = a.reconcile(folder, "2026-12-22")
+            updated, applied = ap.apply_changes(report, a.read(a.BASE.read_bytes()))
+            self.assertEqual(applied, ["claude-opus-8-7", "claude-sonnet-8-7"])
+            self.assertEqual(updated["rates"]["claude-opus-8-7"]["cache_write"], "5")
+            self.assertEqual(ap.apply_changes(report, updated), (None, []))
+            with self.assertRaises(ValueError):
+                a.official("claude", text.replace("5m writes", "15m writes"))
 
     def test_deepseek_peak_and_fail_closed(self):
         html_doc = table(

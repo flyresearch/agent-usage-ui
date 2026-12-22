@@ -4,8 +4,8 @@ id: offline-agent-usage
 kind: canonical
 scope: repository
 read_when: changing the isolated local collector UI
-last_verified: 2026-12-21
-sources: ["offline-ui/Sources/UsageCore/PriceUpdates.swift", "windows-ui/src-tauri/src/price_updates.rs", "scripts/pricing_audit.py", "Sources/Syrtis/NativeClaudeBridge.swift", "Sources/Syrtis/AgentUsageMode.swift", "Sources/Syrtis/AgentUsagePreferencesMigration.swift", "crates/tb_core_ffi/src/runtime_identity.rs", "crates/tb_core_ffi/src/native_history_import.rs", "offline-ui/Package.swift", "offline-ui/Sources/UsageCore/Snapshot.swift", "offline-ui/Sources/UsageCore/Fleet.swift", "offline-ui/Sources/UsageCore/Collector.swift", "offline-ui/Sources/AgentUsage/App.swift", "offline-ui/Sources/AgentUsage/DashboardView.swift", "offline-ui/scripts/bundle.sh", "Makefile", "offline-ui/Sources/UsageCore/CoverageDiagnostics.swift", "offline-ui/Sources/UsageCore/ConfigurationEditor.swift", "Sources/Syrtis/FleetCoverageView.swift", "Sources/Syrtis/FleetConnectionSettings.swift", "Sources/Syrtis/FleetLiveViews.swift", "offline-ui/Sources/UsageCore/CodexQuota.swift", "offline-ui/Sources/UsageCore/AgyQuota.swift", "crates/tb_core_ffi/src/agent_antigravity_direct.rs", "Sources/Syrtis/FleetUsageDataSource.swift", "offline-ui/Sources/UsageCore/RecentActivity.swift", "offline-ui/Sources/UsageCore/ClaudeQuota.swift", "scripts/claude-statusline-bridge.py", "scripts/test_claude_statusline_bridge.py", "offline-ui/Sources/UsageCore/NativeQuotaHistory.swift", "offline-ui/Tests/UsageCoreTests/QuotaHistoryChecks.swift", "Sources/Syrtis/FleetQuotaPolicy.swift", "Sources/Syrtis/FleetQuotaDisplaySettings.swift", "Sources/Syrtis/QuotaSelectionPolicy.swift", "Sources/Syrtis/TrayIcons.swift", "Sources/Syrtis/UpdaterService.swift", "Sources/Syrtis/ClientTray.swift", "Sources/Syrtis/FleetRuntime.swift", "Sources/Syrtis/FleetPresentation.swift", "Sources/Syrtis/FleetPresentationCheck.swift", "Sources/Syrtis/Views/StatsView.swift", "offline-ui/Sources/UsageCore/QuotaHistoryPresentation.swift", "offline-ui/Tests/UsageCoreTests/QuotaPresentationChecks.swift", "Sources/Syrtis/FleetFailureAlert.swift"]
+last_verified: 2026-12-22
+sources: [".github/workflows/price-audit.yml", "scripts/apply_price_audit.py", "offline-ui/Sources/UsageCore/PriceUpdates.swift", "windows-ui/src-tauri/src/price_updates.rs", "scripts/pricing_audit.py", "Sources/Syrtis/NativeClaudeBridge.swift", "Sources/Syrtis/AgentUsageMode.swift", "Sources/Syrtis/AgentUsagePreferencesMigration.swift", "crates/tb_core_ffi/src/runtime_identity.rs", "crates/tb_core_ffi/src/native_history_import.rs", "offline-ui/Package.swift", "offline-ui/Sources/UsageCore/Snapshot.swift", "offline-ui/Sources/UsageCore/Fleet.swift", "offline-ui/Sources/UsageCore/Collector.swift", "offline-ui/Sources/AgentUsage/App.swift", "offline-ui/Sources/AgentUsage/DashboardView.swift", "offline-ui/scripts/bundle.sh", "Makefile", "offline-ui/Sources/UsageCore/CoverageDiagnostics.swift", "offline-ui/Sources/UsageCore/ConfigurationEditor.swift", "Sources/Syrtis/FleetCoverageView.swift", "Sources/Syrtis/FleetConnectionSettings.swift", "Sources/Syrtis/FleetLiveViews.swift", "offline-ui/Sources/UsageCore/CodexQuota.swift", "offline-ui/Sources/UsageCore/AgyQuota.swift", "crates/tb_core_ffi/src/agent_antigravity_direct.rs", "Sources/Syrtis/FleetUsageDataSource.swift", "offline-ui/Sources/UsageCore/RecentActivity.swift", "offline-ui/Sources/UsageCore/ClaudeQuota.swift", "scripts/claude-statusline-bridge.py", "scripts/test_claude_statusline_bridge.py", "offline-ui/Sources/UsageCore/NativeQuotaHistory.swift", "offline-ui/Tests/UsageCoreTests/QuotaHistoryChecks.swift", "Sources/Syrtis/FleetQuotaPolicy.swift", "Sources/Syrtis/FleetQuotaDisplaySettings.swift", "Sources/Syrtis/QuotaSelectionPolicy.swift", "Sources/Syrtis/TrayIcons.swift", "Sources/Syrtis/UpdaterService.swift", "Sources/Syrtis/ClientTray.swift", "Sources/Syrtis/FleetRuntime.swift", "Sources/Syrtis/FleetPresentation.swift", "Sources/Syrtis/FleetPresentationCheck.swift", "Sources/Syrtis/Views/StatsView.swift", "offline-ui/Sources/UsageCore/QuotaHistoryPresentation.swift", "offline-ui/Tests/UsageCoreTests/QuotaPresentationChecks.swift", "Sources/Syrtis/FleetFailureAlert.swift"]
 ---
 
 # Agent Usage: Syrtis with fleet scope
@@ -197,7 +197,7 @@ price mode. Model rows without a usable price continue to show unavailable.
 
 The detailed contract and public source links are in
 [pricing-estimates.md](../pricing-estimates.md). The catalog is bundled with
-UsageCore; no provider or pricing network call is added at runtime. Synthetic
+UsageCore and the desktop can update it over HTTPS. Synthetic
 core checks cover exact decimal arithmetic, unknown models, missing cache-write
 rates, old snapshots, partial counts and overflow; original-target checks also
 verify that the legacy Syrtis DTO receives counts and estimated amounts.
@@ -1229,14 +1229,12 @@ python3 scripts/test_pricing_audit.py
   to USD per million. Missing fields stay missing. An unrepresentable value
   flags that field without hiding other comparisons. A conflict reports
   differing numeric fields, which may reflect different offers.
-- Only the explicit REVIEW list can change the simulated v1 catalog. The
-  supported official tables are OpenAI Standard with 30-minute writes, Claude
-  with five-minute writes and Gemini Standard paid text with no write quote.
-  Reasoning uses output for these reviewed cases. Unknown markup or missing
-  required rows rejects the source. Cross-feed disagreements hold the affected
-  changes. DEADLINES are conservative review dates. The simulation drops
-  overdue entries and dependent references pending review. The bundled v1
-  catalog remains unchanged. Revisit deadlines and scope manually.
+- The audit recognizes standard text prices for supported model families.
+  OpenAI uses short context with 30-minute writes. Claude uses five-minute
+  writes. Google uses Standard paid rates and DeepSeek uses peak rates.
+  The latter two have no separate write quote. Reasoning uses the output rate.
+  Unresolved cross-source differences, ambiguous tiers, aliases and overdue
+  prices require review. The impact simulation excludes overdue rates.
 - Impact reads current-generation committed snapshots with SQLite mode=ro.
   Dates are inclusive Singapore days. Unallocated tokens are counted across
   all history separately. Coverage uses whole rows and all selected tokens.
@@ -1249,87 +1247,26 @@ python3 scripts/test_pricing_audit.py
   the host, compares each bucket and zero rows against the Python estimator
   and checks malformed catalogs. It does not exercise the installed Windows app.
 
-## Signed reference prices (P2, 2026-12-13)
+## Automatic reference prices
 
-The independent price channel is a static tree on the public UI repository's
-`price-catalog` branch. The shared endpoint, Ed25519 public key and bundled
-review deadlines are in [price-channel.json](../../offline-ui/Sources/UsageCore/Resources/price-channel.json).
-No private key, upstream capture, fleet data or user configuration belongs in
-that tree. The collector has no update logic.
+[Public price audit](../../.github/workflows/price-audit.yml) runs on main at
+minute 27 every three hours UTC or on demand. After the converter tests and
+a successful capture and comparison of all feeds, it commits only verified
+changes to the shared prices-v1.json. Each change increments the version.
+A concurrent change to main causes the push to fail and the next run
+recalculates against the new base. Review the audit issue for exceptions.
 
-### Review and staging
+Both desktops request the fixed public HTTPS catalog in
+[price-channel.json](../../offline-ui/Sources/UsageCore/Resources/price-channel.json).
+Checks default to daily, hourly when a named model lacks a rate, and every
+15 minutes after failure. The settings toggle disables automatic checks.
+The manual check bypasses the interval. No model IDs or usage leave the device.
+A request has a 20-second timeout, a 512 KiB limit and redirects disabled.
+The client validates the catalog, rejects downgrades and replaces the cache
+atomically. A damaged cache falls back to bundled rates. Version changes
+invalidate display estimates. Review deadlines apply to rates and references.
 
-[Public price audit](../../.github/workflows/price-audit.yml) runs on demand or
-daily at 03:27 UTC once present on the default branch. Its token is read only.
-The job displays counts, candidate changes and review dates. It never signs or
-publishes. Recheck licensing, source terms and model-specific conditions before
-authorizing distribution. The first release and every subsequent release require
-manual review. A fresh audit compares against the bundled baseline, so also
-compare the candidate against the previous channel edition before signing.
-
-Use a trusted UI checkout on macOS with Python 3.10+, OpenSSL 3+, SwiftPM and
-cached Cargo dependencies. Follow the P1 commands above with today's UTC date.
-Run the following with the same private work directory. These checks use a
-temporary test key and isolated caches.
-
-```sh
-python3 scripts/check_price_channel.py "$work/report.json"
-shasum -a 256 "$work/report.json"
-```
-
-Review the full report, including changed fields, missing data, price tier,
-conflicts and removals. Use the reviewed digest as REVIEWED_SHA256. CHANNEL_DIR
-is a separate, up-to-date checkout of the static branch (an empty directory for
-initial staging). Keep PRICE_KEY outside both trees, mode 0600. Verify the public
-key matches the bundled pin and keep a secure backup. Rotation requires a new
-client pin. Choose a never-used positive sequence above every prior release.
-
-```sh
-python3 scripts/price_release.py "$work/report.json" "$CHANNEL_DIR" \
-  --captures "$work/public" --key "$PRICE_KEY" --sequence "$NEXT" \
-  --reviewed-sha256 "$REVIEWED_SHA256"
-```
-
-This reproduces the exact report from captures at most 48 hours old, rejects
-failed feeds, runs both estimators and stages a 30-day signed edition. It makes
-no network request and performs no Git operation. Only after separate release
-authorization, publish just `versions/<sequence>.aup` and `current.aup` together
-in one fast-forward update of the static branch. Do not overwrite an archive.
-Verify both served hashes against the staging output. The client fetches only
-the current file. A cached older response cannot replace a higher sequence.
-
-For a rollback, review a previously signed archive and use its SHA-256 as
-REVIEWED_SHA256. Reissue it with a higher sequence. This verifies its original
-signature using the pinned signing key, preserves the earliest deadlines and
-does not extend the original expiration. An expired edition needs a new audit.
-
-```sh
-python3 scripts/price_release.py "$CHANNEL_DIR/versions/$OLD.aup" "$CHANNEL_DIR" \
-  --rollback --key "$PRICE_KEY" --sequence "$NEXT" --reviewed-sha256 "$REVIEWED_SHA256"
-```
-
-### Client behavior and acceptance
-
-Both desktop clients start offline. In fleet settings enable the optional daily
-check or run a one-time check. Only the fixed public HTTPS URL is requested.
-The timeout is 20 seconds, redirects are disabled and the body limit is 512 KiB.
-The file contains a 64-byte Ed25519 signature over compact sorted ASCII JSON
-metadata, one LF and compact sorted ASCII v1 catalog JSON. Metadata binds
-sequence, version, issue and expiration times, per-ID UTC deadlines and the
-catalog SHA-256. Validity is capped at 45 days with five minutes of clock skew.
-
-A verified file is atomically installed under its sequence. Keep the current
-and previous valid files. A corrupt newest file leaves its sequence as the
-rollback floor. Recovery uses an older valid file or the bundled directory.
-Issue a higher sequence to repair a damaged newest file. A seven-day-old
-edition is marked stale. Expired rates and dependent references are excluded,
-including while offline. After an entire edition expires its rates are
-unavailable until a fresh edition arrives. No token history is rewritten.
-
-For a one-time update while the desktop process is stopped, run the installed
-executable with `--refresh-prices`. It downloads and validates the signed file
-using the same channel as Settings and prints the sequence and version on success.
-This does not enable the daily timer. Relaunch the GUI to load the new cache.
+For a one-time check use the installed executable with `--refresh-prices`.
 Both executables support `--active-price-check` for a synthetic row on stdin
 and return the effective version, exact reference and estimated USD.
 `--price-check` continues to verify only the bundled fallback. After deployment

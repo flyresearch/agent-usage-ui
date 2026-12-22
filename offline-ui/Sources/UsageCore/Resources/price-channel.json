@@ -1,6 +1,6 @@
 {
   "url": "https://raw.githubusercontent.com/flyresearch/agent-usage-ui/main/offline-ui/Sources/UsageCore/Resources/prices-v1.json",
-  "bundled_at": 1797638400,
+  "bundled_at": 1797897600,
   "deadlines": {
     "gemini-4-argon": 1797292800,
     "gemini-4-argon-trial": 1797292800,

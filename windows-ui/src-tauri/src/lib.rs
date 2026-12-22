@@ -124,6 +124,28 @@ impl SharedState {
             .snapshot(chrono::Utc::now().timestamp())
     }
 
+    fn missing_price(&self) -> bool {
+        let latest = self.latest.lock().unwrap().clone();
+        let catalog = self.price_snapshot().0;
+        let missing = |snapshot: &model::UsageSnapshot| {
+            snapshot.rows.iter().any(|row| {
+                row.model != "unknown"
+                    && !catalog.rates.contains_key(&row.model)
+                    && !catalog.references.contains_key(&row.model)
+            })
+        };
+        match latest.as_deref() {
+            Some(CollectionResult::Local(snapshot)) => missing(snapshot),
+            Some(CollectionResult::Fleet(fleet)) => fleet
+                .hosts
+                .iter()
+                .filter(|host| host.included)
+                .filter_map(|host| host.snapshot.as_ref())
+                .any(missing),
+            None => false,
+        }
+    }
+
     fn check_prices(&self, manual: bool) {
         let marker = settings::settings_file_path().with_file_name("price-check-time");
         let now = chrono::Utc::now().timestamp();
@@ -135,7 +157,10 @@ impl SharedState {
                 .ok()
                 .and_then(|s| s.parse::<i64>().ok())
             {
-                if last > now - 86400 && last <= now {
+                let failed = self.prices.lock().unwrap().failed;
+                if !price_updates::check_due(now.saturating_sub(last), failed, || {
+                    self.missing_price()
+                }) {
                     return;
                 }
             }

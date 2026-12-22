@@ -50,25 +50,6 @@ def apply_changes(report, base_catalog):
     return updated, applied
 
 
-def format_pr_body(report, applied, new_version):
-    lines = [
-        f"Automated update of `prices-v1.json` to `{new_version}` from verified official pricing sources (`{report['as_of']}`).",
-        "",
-        "### Updated models",
-    ]
-    for model in applied:
-        source_key = report["changes"].get(model, "official")
-        lines.append(f"- `{model}` (verified via `{source_key}`)")
-    if report.get("field_conflicts"):
-        lines.append("")
-        lines.append(
-            f"Note: {len(report['field_conflicts'])} model(s) have cross-source differences and were held back from this PR."
-        )
-    lines.append("")
-    lines.append("Please review before merging. Once merged to `main`, desktop clients fetching `prices-v1.json` over HTTPS will pick up these rates.")
-    return "\n".join(lines) + "\n"
-
-
 def format_issue_body(report, applied=()):
     failed = {
         name: source["error"]
@@ -95,7 +76,7 @@ def format_issue_body(report, applied=()):
             lines.append(f"- `{name}`: `{err}`")
         lines.append("")
     if applied:
-        lines.append("### Auto-PR updates prepared")
+        lines.append("### Verified catalog changes")
         for model in applied:
             lines.append(f"- `{model}`")
         lines.append("")
@@ -119,7 +100,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
     parser.add_argument("--catalog", type=Path, default=audit.BASE)
-    parser.add_argument("--pr-body", type=Path)
     parser.add_argument("--issue-body", type=Path)
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
@@ -128,11 +108,12 @@ def main():
     base_catalog = audit.read(args.catalog.read_bytes())
     updated, applied = apply_changes(report, base_catalog)
     if args.apply and updated is not None:
-        args.catalog.write_text(
-            json.dumps(updated, indent=2, sort_keys=True) + "\n"
-        )
-    if args.pr_body and updated is not None:
-        args.pr_body.write_text(format_pr_body(report, applied, updated["version"]))
+        audit.require(report["baseline_sha256"] == audit.digest(args.catalog.read_bytes()))
+        audit.require(set(report["sources"]) == set(audit.URLS))
+        audit.require(all("error" not in source for source in report["sources"].values()))
+        payload = json.dumps(updated, indent=2, sort_keys=True) + "\n"
+        audit.require(len(payload.encode()) <= 512 * 1024)
+        args.catalog.write_text(payload)
     issue = format_issue_body(report, applied)
     if args.issue_body and issue is not None:
         args.issue_body.write_text(issue)

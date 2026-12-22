@@ -8,7 +8,7 @@ struct FleetConnectionSettings: View {
     @SyrtisState private var ready = false
     @SyrtisState private var busy = false
     @SyrtisState private var message = ""
-    @AppStorage("agentusage.autoPrices") private var autoPrices=false
+    @AppStorage("agentusage.autoPrices") private var autoPrices=true
     private var root: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("AgentUsageOffline") }
     private var connection: URL { root.appendingPathComponent("connection.json") }
 
@@ -16,7 +16,7 @@ struct FleetConnectionSettings: View {
         VStack(alignment: .leading, spacing: 16) {
             let prices=FleetUIState.shared
             HStack {
-                Toggle("每天检查公开参考价",isOn:$autoPrices)
+                Toggle("自动检查公开参考价（每天，缺价时每小时）",isOn:$autoPrices)
                 Button(prices.priceBusy ? "正在检查…" : "立即检查价格") {
                     Task {await prices.checkPrices(manual:true)}
                 }.disabled(prices.priceBusy)

@@ -14,7 +14,7 @@ if AgentUsageProduct.enabled {
     }
 }
 
-// Exercise the same signed channel as Settings without opening the UI or collecting.
+// Exercise the same HTTPS catalog as Settings without opening the UI or collecting.
 if CommandLine.arguments.dropFirst() == ["--refresh-prices"] {
     Task.detached {
         do {
