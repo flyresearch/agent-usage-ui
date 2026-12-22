@@ -1250,7 +1250,8 @@ python3 scripts/test_pricing_audit.py
 ## Automatic reference prices
 
 [Public price audit](../../.github/workflows/price-audit.yml) runs on main at
-minute 27 every three hours UTC or on demand. After the converter tests and
+minute 27 every three hours UTC, when its workflow or pricing scripts change,
+or on demand. Catalog-only commits do not trigger another audit. After the converter tests and
 a successful capture and comparison of all feeds, it commits only verified
 changes to the shared prices-v1.json. Each change increments the version.
 A concurrent change to main causes the push to fail and the next run

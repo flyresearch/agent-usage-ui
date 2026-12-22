@@ -1,6 +1,12 @@
 name: Public price audit
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/price-audit.yml
+      - scripts/pricing_audit.py
+      - scripts/apply_price_audit.py
   schedule:
     - cron: '27 */3 * * *'
 permissions:
