@@ -240,6 +240,32 @@ class AuditTests(unittest.TestCase):
                 a.read(a.BASE.read_bytes())["rates"]["gemini-helium"],
             )
 
+    def test_invalid_secondary_price_blocks_automatic_addition(self):
+        model = "gemini-8-flash-lite"
+        with tempfile.TemporaryDirectory() as d, patch.object(
+            a, "URLS", {"google": "https://example.org/g", "router": "https://example.org/r"}
+        ):
+            folder = Path(d)
+            public = "\n\n".join(google(m) for m in (*a.REVIEW["google"], model))
+            feeds = {
+                "google": public.encode(),
+                "router": json.dumps({"data": [{
+                    "id": "google/" + model,
+                    "pricing": {"prompt": "0.000004", "input_cache_write": "invalid"},
+                }]}).encode(),
+            }
+            manifest = {}
+            for key, data in feeds.items():
+                (folder / key).write_bytes(data)
+                manifest[key] = dict(url=a.URLS[key], at="2026-12-22T00:00:00Z", sha256=a.digest(data))
+            (folder / "manifest.json").write_text(json.dumps(manifest))
+            report = a.reconcile(folder, "2026-12-22")
+            self.assertEqual(report["sources"]["google"]["models"][model]["status"], "new")
+            self.assertEqual(report["sources"]["router"]["models"][model]["invalid_fields"], ["cache_write"])
+            self.assertNotIn(model, report["verified"])
+            self.assertNotIn(model, report["changes"])
+            self.assertNotIn(model, report["candidate"]["rates"])
+
     def test_local_wal_and_privacy(self):
         raw = a.BASE.read_bytes()
         catalog = a.read(raw)
