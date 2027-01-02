@@ -19,6 +19,7 @@ let selectedPreset: DatePreset = "30d";
 let settingsSavedNotice = false;
 let discoverOutput: string | null = null;
 let stateDirty = false;
+let renderedView: string | undefined;
 
 function buildFilter(): FilterParams {
   return {
@@ -164,6 +165,9 @@ function render() {
     ? `<div class="error-banner"><strong>Error:</strong> ${esc(last_error)}</div>`
     : "";
 
+  // A refresh replaces the scroll container. Only restore it for the same tab and filters.
+  const view = JSON.stringify([activeTab, selectedHost, selectedAgent, selectedPreset]);
+  const scrollTop = renderedView === view ? root.querySelector(".content")?.scrollTop : 0;
   root.innerHTML = `
     <header class="titlebar" data-tauri-drag-region>
       <div class="titlebar-left" data-tauri-drag-region>
@@ -195,6 +199,8 @@ function render() {
     </footer>
   `;
 
+  renderedView = view;
+  if (scrollTop) root.querySelector(".content")!.scrollTop = scrollTop;
   bindEvents();
 }
 
