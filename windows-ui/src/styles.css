@@ -248,6 +248,8 @@ body {
 }
 
 .card.table-card {
+  /* Let .content scroll the full table while the card clips its rounded corners. */
+  flex-shrink: 0;
   padding: 0;
   overflow: hidden;
 }
